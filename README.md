@@ -124,3 +124,17 @@ python mc.py review scenario.json                          # -> review/review.pn
 3. **Crop-zoom** — OpenCV lấy mẫu khung, tính năng lượng chuyển động + biên (Sobel) để tìm tâm chủ thể, crop đúng tỉ lệ 240:320.
 4. **Spotlight** — FFmpeg `vignette` làm tối viền, làm nổi trung tâm; `eq` tăng nhẹ tương phản/màu.
 5. **Export** — `palettegen`/`paletteuse` hai lượt cho GIF chất lượng cao.
+
+## Cấu trúc & phát triển
+
+Code chính nằm trong package **`monicard/`** (chia theo tầng: `config`, `ffmpeg`, `probe`, `download`, `detect/`, `filters`, `export`, `render`, `cli`, `workflow`). Hai file gốc `monicard_gif.py` và `mc.py` chỉ là **shim** để giữ lệnh cũ chạy y như trước — mọi lệnh trong README này không đổi.
+
+Mở rộng dễ: thêm định dạng xuất = thêm 1 class `@register("...")` trong `export.py`; thêm chiến lược focus = thêm class vào `FOCUS_STRATEGIES` (`detect/focus.py`); thêm tín hiệu chọn đoạn = thêm `Scorer` vào `SCORERS` (`detect/highlight.py`).
+
+**Test khói** (không cần pytest) — tạo clip synth rồi chạy cả 2 pipeline, kiểm tra ra file:
+
+```bash
+python smoke_test.py        # -> [PASS]
+```
+
+> Ghi chú: contact sheet giờ in **timestamp thật** (`%{pts}`) trên mỗi ô — trước đây một lỗi sanitize làm nó hiện chuỗi tĩnh; đã sửa.
