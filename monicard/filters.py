@@ -52,9 +52,16 @@ def _s_noise(crop, cfg):
 
 
 VF_STAGES = [_s_fps, _s_crop, _s_scale, _s_eq, _s_unsharp, _s_vignette, _s_noise]
+# Khung tinh (preview): bo fps + noise (khong lien quan 1 anh); giu crop/scale/look.
+VF_STILL_STAGES = [_s_crop, _s_scale, _s_eq, _s_unsharp, _s_vignette]
 
 
-def build_vf(crop, cfg):
-    """Ghep chuoi -vf tu cac stage bat trong cfg."""
-    parts = [stage(crop, cfg) for stage in VF_STAGES]
+def build_vf(crop, cfg, still=False):
+    """Ghep chuoi -vf tu cac stage bat trong cfg.
+
+    still=True: dung cho preview 1 khung (bo fps/noise) — cung look crop/spotlight
+    nhu ban render nhung khong lien quan toc do khung.
+    """
+    stages = VF_STILL_STAGES if still else VF_STAGES
+    parts = [stage(crop, cfg) for stage in stages]
     return ",".join(p for p in parts if p)

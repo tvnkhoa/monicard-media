@@ -61,6 +61,11 @@ def get_exporter(fmt):
     return EXPORTERS[fmt]
 
 
+def export_still(src, t, vf, out):
+    """Xuat 1 khung tai giay `t` da qua chuoi filter `vf` (dung cho preview)."""
+    ff(["-ss", f"{t:.3f}", "-i", src, "-frames:v", "1", "-vf", vf, out])
+
+
 def export_thumbnails(src, candidates, workdir):
     """Xuat 1 anh dai dien cho moi doan ung vien (de xem truoc kich ban)."""
     d = os.path.join(workdir, "candidates")

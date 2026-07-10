@@ -7,13 +7,25 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Core code lives in the **`monicard/` package** (layered by responsibility — see Architecture). The two root files are **thin shims** kept so the historical commands keep working:
 
 - **`monicard_gif.py`** → `monicard.cli.main` — one-shot auto pipeline (download → auto-highlight → cut → GIF/MP4). Best for a single video where audio/motion detection is good enough. (The shim also re-exports core symbols for `import monicard_gif as core`.)
-- **`mc.py`** → `monicard.workflow.main` — the **5-step human-in-the-loop workflow** for multi-shot videos (MVs, trailers) where picking scenes by eye beats auto-detection. Subcommands: `download` (→ `source/`), `contact` (timestamped contact sheets → `review/<group>/`), `render` (reads `scenario.json` → `output/<group>/<name>.<fmt>` + `output/<group>/render_manifest.json`), `review` (montage of rendered clips → `review/<group>.png`). Between `contact` and `render`, Claude authors `scenario.json`; after `review`, Claude edits it and re-renders.
+- **`mc.py`** → `monicard.workflow.main` — the **5-step human-in-the-loop workflow** for multi-shot videos (MVs, trailers) where picking scenes by eye beats auto-detection. Subcommands: `download` (→ `source/`), `contact` (timestamped contact sheets → `review/<group>/`), `preview` (pre-render 240×320 stills + epic score → `review/<group>.preview.png` + `.scores.json`; alias `review`), `render` (reads `scenario.json` → `output/<group>/<name>.<fmt>` + `output/<group>/render_manifest.json`). Between `contact` and `render`, Claude authors `scenario.json` then **validates the decisions with `preview` before spending render time**.
 
 **Output is grouped per source** to avoid mixing clips from different videos. `<group>` = the scenario's optional `"project"` key, else the source filename stem (e.g. `output/mvrW4aKwAXw/scene_1.gif`). `contact` derives the group from the video filename (override with `--group`). `render` and `review` must use the same `--outdir` (default `output/`) so `review` finds what `render` wrote. The one-shot `monicard_gif.py` is **not** grouped — it writes wherever `-o` points (single output, caller's choice).
 
 Both entry points call the **same** `monicard.render.render_segment()` — the rendering core is **not** duplicated. `scenario.json` scenes inherit a `defaults` block and override per-key; both the CLI argparse defaults and the scenario merge draw from the single `RENDER_DEFAULTS` dict in `monicard/config.py`, so they cannot drift.
 
-The intended flow for a complex video is: run `mc.py contact`, **look at the sheets**, write `scenario.json`, `mc.py render`, `mc.py review`, **look at the montage**, adjust, repeat.
+The intended flow for a complex video is: run `mc.py contact`, **look at the sheets**, draft `scenario.json` (using the epic-scene rubric below), run **`mc.py preview`** → **look at the 240×320 montage + epic scores**, drop/retime weak scenes, then `mc.py render` only the ones that survived. `preview` is the decision gate — it renders no GIF/MP4, just a still per scene, so iterating on scene choice is cheap.
+
+### Epic spotlight scene criteria (rubric)
+
+When picking scenes for `scenario.json`, favor moments that score well on these — the same five axes `monicard/score.py` grades automatically (weights in `config.EPIC_WEIGHTS`). Scores are heuristic **guidance for ranking**, not truth; the human/Claude eye on the montage is the final judge.
+
+1. **Subject clarity** (`detail`, edge energy) — a crisp, well-defined subject; avoid blurry transition frames.
+2. **Action / motion peak** (`motion`, frame-diff) — a dynamic beat (weapon draw, turn, cast), but not chaotic motion-blur.
+3. **Dramatic lighting** (`contrast`, luma spread) — strong light/dark, cinematic.
+4. **Color vividness** (`color`, Hasler-Süsstrunk) — saturated, striking palette (dramatic reds, neon pinks…).
+5. **Composition fit** (`fit`) — the focal point sits inside the 240×320 portrait crop; the subject isn't cut off.
+
+Practical extras the score can't see (human judgment): avoid timestamps on hard cuts/letterbox/text overlays; prefer beats where the music swells (audio peak). `preview` prints a ranked table and flags any scene below `config.EPIC_LOW` as "cân nhắc bỏ" (consider dropping).
 
 ## What this is
 
@@ -58,10 +70,11 @@ monicard/
   detect/highlight.py  # Scorer registry (MotionScorer/AudioScorer), compute_activity, pick_segments
   detect/focus.py      # FocusStrategy registry (CenterFocus/EnergyFocus), detect_focus, crop_rect
   filters.py      # VF_STAGES list -> build_vf(crop, cfg)
-  export.py       # Exporter registry (@register "gif"/"mp4"), export_thumbnails
+  export.py       # Exporter registry (@register "gif"/"mp4"), export_thumbnails, export_still
   render.py       # render_segment() (shared) + warn_odd_fps()
+  score.py        # score_scene() epic-scene heuristic (detail/motion/contrast/color/fit)
   cli.py          # one-shot argparse + CutScript
-  workflow.py     # 5-step subcommands
+  workflow.py     # 5-step subcommands (incl. pre-render preview)
 ```
 
 Stages pass plain values (paths, seconds, tuples); per-segment knobs travel in a **`RenderConfig`** (`config.py`). The one-shot run accumulates a `CutScript` dataclass serialized to `<out>.cutscript.json`; the workflow writes `render_manifest.json`.

@@ -20,17 +20,19 @@ from .config import (RENDER_DEFAULTS, RenderConfig, TARGET_AR, TARGET_H,
 from .detect.focus import crop_rect, detect_focus
 from .detect.highlight import compute_activity, pick_segments
 from .download import download_youtube, extract_video_id
-from .export import EXPORTERS, export_thumbnails, get_exporter, register
+from .export import (EXPORTERS, export_still, export_thumbnails, get_exporter,
+                     register)
 from .ffmpeg import FFMPEG, FFPROBE, ff, require_tools, run, seek_input
 from .filters import build_vf
 from .probe import hhmmss_to_sec, probe
 from .render import render_segment, warn_odd_fps
+from .score import score_scene
 
 __all__ = [
     "RENDER_DEFAULTS", "RenderConfig", "TARGET_W", "TARGET_H", "TARGET_AR",
     "run", "ff", "seek_input", "require_tools", "FFMPEG", "FFPROBE",
     "probe", "hhmmss_to_sec", "download_youtube", "extract_video_id",
     "compute_activity", "pick_segments", "detect_focus", "crop_rect",
-    "build_vf", "get_exporter", "export_thumbnails", "register", "EXPORTERS",
-    "render_segment", "warn_odd_fps",
+    "build_vf", "get_exporter", "export_thumbnails", "export_still",
+    "register", "EXPORTERS", "render_segment", "warn_odd_fps", "score_scene",
 ]

@@ -91,14 +91,26 @@ python mc.py contact source/XXXX.mp4 --start 90 --end 110 --interval 0.5   # soi
 
 # B3 — viết scenario.json (danh sách đoạn spotlight, xem mẫu scenario.json)
 
-# B4 — render tất cả đoạn
+# B4 — PREVIEW + chấm điểm epic TRƯỚC khi render (không tạo GIF/MP4)
+python mc.py preview scenario.json                         # -> review/<group>.preview.png + .scores.json
+#   nhìn montage 240x320 + bảng điểm epic, bỏ/đổi mốc các scene yếu rồi mới render
+#   (alias: `mc.py review` chạy đúng lệnh preview này)
+
+# B5 — render các đoạn đã chốt
 python mc.py render scenario.json                          # -> output/<group>/<name>.gif + render_manifest.json
 python mc.py render scenario.json --dry-run                # chỉ in kế hoạch + focus, không render
 python mc.py render scenario.json --only scene_7           # render lại chỉ 1 (hoặc vài) scene
-
-# B5 — ghép bảng đánh giá rồi tinh chỉnh scenario.json và lặp lại B4
-python mc.py review scenario.json                          # -> review/<group>.png
 ```
+
+**Tiêu chuẩn chọn "epic spotlight scene"** — `preview` chấm tự động 5 tiêu chí (điểm 0..100, chỉ để **xếp hạng** tham khảo; mắt người/Claude nhìn montage mới là quyết định cuối):
+
+1. **Chủ thể sắc nét** (`detail`) — rõ ràng, tránh frame mờ lúc chuyển cảnh.
+2. **Khoảnh khắc động** (`motion`) — rút kiếm, tung chiêu, quay mặt… nhưng đừng nhòe loạn.
+3. **Ánh sáng kịch tính** (`contrast`) — tương phản sáng-tối mạnh, điện ảnh.
+4. **Màu ấn tượng** (`color`) — rực, bảng màu nổi bật (đỏ kịch tính, hồng neon…).
+5. **Khớp khung dọc** (`fit`) — điểm nhấn nằm gọn trong crop 240×320, không cắt cụt chủ thể.
+
+Ngoài ra (mắt tự xét): tránh mốc trùng cắt cảnh/letterbox/chữ; ưu tiên đoạn nhạc lên cao trào. `preview` gắn cờ scene điểm thấp là "cân nhắc bỏ".
 
 > **Output gom theo source** để tránh lẫn lộn giữa các video: `<group>` = field `"project"` trong scenario (nếu có), nếu không thì lấy theo tên file source. VD `output/mvrW4aKwAXw/scene_1.gif`. `contact` lấy group theo tên video (đổi bằng `--group`). One-shot `monicard_gif.py` không gom — ghi thẳng vào `-o`.
 
@@ -130,7 +142,7 @@ python mc.py review scenario.json                          # -> review/<group>.p
 
 ## Cấu trúc & phát triển
 
-Code chính nằm trong package **`monicard/`** (chia theo tầng: `config`, `ffmpeg`, `probe`, `download`, `detect/`, `filters`, `export`, `render`, `cli`, `workflow`). Hai file gốc `monicard_gif.py` và `mc.py` chỉ là **shim** để giữ lệnh cũ chạy y như trước — mọi lệnh trong README này không đổi.
+Code chính nằm trong package **`monicard/`** (chia theo tầng: `config`, `ffmpeg`, `probe`, `download`, `detect/`, `filters`, `export`, `render`, `score`, `cli`, `workflow`). Hai file gốc `monicard_gif.py` và `mc.py` chỉ là **shim** để giữ lệnh cũ chạy y như trước — mọi lệnh trong README này không đổi.
 
 Mở rộng dễ: thêm định dạng xuất = thêm 1 class `@register("...")` trong `export.py`; thêm chiến lược focus = thêm class vào `FOCUS_STRATEGIES` (`detect/focus.py`); thêm tín hiệu chọn đoạn = thêm `Scorer` vào `SCORERS` (`detect/highlight.py`).
 

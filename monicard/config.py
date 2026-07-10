@@ -46,6 +46,20 @@ VIGNETTE_RANGE = 0.80       # bien do them theo strength (0..1)
 # ---- Size --------------------------------------------------------------------
 SIZE_WARN_KB = 4096         # canh bao neu GIF vuot ~4MB (bo nho thiet bi)
 
+# ---- Cham diem "epic spotlight scene" (heuristic — chi de tham khao/xep hang) -
+# 5 tieu chi (khop rubric trong CLAUDE.md/README):
+#   detail   : chu the sac net (nang luong bien Sobel)
+#   motion   : khoanh khac dong (chenh lech giua cac frame)
+#   contrast : anh sang tuong phan manh (do lech chuan luma)
+#   color    : mau ruc / an tuong (Hasler-Susstrunk colorfulness)
+#   fit      : diem nhan nam gon trong khung crop 240x320
+EPIC_SAMPLES = 6            # so frame lay mau moi scene khi cham diem
+EPIC_PROC_W = 240          # be rong xu ly khi cham diem
+EPIC_WEIGHTS = {"detail": 0.25, "motion": 0.20, "contrast": 0.20,
+                "color": 0.15, "fit": 0.20}          # tong = 1.0
+EPIC_REF = {"detail": 55.0, "motion": 32.0, "contrast": 70.0, "color": 90.0}  # ~tran de chuan hoa 0..1
+EPIC_LOW = 45.0            # tong diem duoi nguong nay -> goi y "can nhac bo scene"
+
 
 # ---- Default cho tung tham so render (nguon su that duy nhat) -----------------
 RENDER_DEFAULTS = {

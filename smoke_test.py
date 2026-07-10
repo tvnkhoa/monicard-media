@@ -98,13 +98,14 @@ def main():
         _assert_file(os.path.join(grp, "s2_mp4.mp4"))
         _assert_file(os.path.join(grp, "render_manifest.json"))
 
-        print("[6] mc.py review (montage -> review/clip.png)")
-        _run([PY, "mc.py", "review", scenario, "--outdir", outdir,
-              "--out", os.path.join(tmp, "review_clip.png")])
-        _assert_file(os.path.join(tmp, "review_clip.png"))
+        print("[6] mc.py preview (240x320 stills + epic score, pre-render)")
+        prev = os.path.join(tmp, "preview.png")
+        _run([PY, "mc.py", "preview", scenario, "--out", prev])
+        _assert_file(prev)
+        _assert_file(os.path.splitext(prev)[0] + ".scores.json")
 
-        print("[7] import shim")
-        _run([PY, "-c", "import monicard_gif, mc"])
+        print("[7] import shim + package")
+        _run([PY, "-c", "import monicard_gif, mc; import monicard; monicard.score_scene"])
 
         print("\n[PASS] tat ca smoke test deu xanh.")
     finally:

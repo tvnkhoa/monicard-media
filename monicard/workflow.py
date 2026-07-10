@@ -5,11 +5,13 @@ workflow.py — Workflow 5 buoc (do Claude dieu khien), goi qua `python mc.py ..
 
     1. download : tai video YouTube ve source/<id>.mp4
     2. contact  : xuat contact sheet (khung + timestamp THAT) de xem & phan tich
-    3. (kich ban): viet scenario.json
-    4. render   : doc scenario.json -> output/<name>.<fmt> cho tung doan
-    5. review   : ghep 1 khung giua moi clip thanh bang de danh gia
+    3. (kich ban): viet scenario.json (theo rubric "epic spotlight scene")
+    4. preview  : dung khung 240x320 + CHAM DIEM epic cho tung scene, KHONG render
+                  -> kiem tra quyet dinh (crop/focus/diem) TRUOC khi ton cong render
+    5. render   : doc scenario.json -> output/<group>/<name>.<fmt> cho tung doan
 
-Toan bo core dung lai tu package `monicard` (khong nhan doi rendering).
+Output gom theo source (output/<group>/, review/<group>/) de khong lan lon giua
+cac video. Toan bo core dung lai tu package `monicard` (khong nhan doi rendering).
 """
 import argparse
 import json
@@ -18,11 +20,15 @@ import os
 import shutil
 import tempfile
 
-from .config import RenderConfig, SIZE_WARN_KB
+from .config import EPIC_LOW, RenderConfig, SIZE_WARN_KB
+from .detect.focus import crop_rect, detect_focus
 from .download import download_youtube
+from .export import export_still
 from .ffmpeg import ff, require_tools
+from .filters import build_vf
 from .probe import hhmmss_to_sec, probe
 from .render import render_segment
+from .score import score_scene
 
 FONT = r"C\:/Windows/Fonts/arial.ttf"
 HAS_FONT = os.path.exists("C:/Windows/Fonts/arial.ttf")
@@ -182,48 +188,88 @@ def cmd_render(args):
     print(f"[render] manifest -> {mpath}")
 
 
-# ============================================================ step 5 =========
-def cmd_review(args):
-    """Ghep 1 khung giua moi clip (theo scenario) thanh 1 bang de danh gia."""
+# ============================================================ step 4 (preview) =
+def cmd_preview(args):
+    """Preview 240x320 + CHAM DIEM epic cho tung scene TRUOC khi render.
+
+    Voi moi scene: do focus -> crop -> dung 1 khung tinh 240x320 (co spotlight)
+    va cham diem epic (score.py). Ghep montage + xuat scorecard JSON + in bang
+    xep hang. Muc dich: kiem tra quyet dinh (crop/focus/diem) truoc khi ton cong
+    render — KHONG tao GIF/MP4.
+    """
     spec = _load_scenario(args.scenario)
-    src = _require(spec, "source", "scenario.json")
+    src = os.path.abspath(_require(spec, "source", "scenario.json"))
     defaults = spec.get("defaults", {})
     scenes = _require(spec, "scenes", "scenario.json")
+    if not os.path.exists(src):
+        raise SystemExit(f"Khong tim thay source: {src}")
 
     group = _group_name(spec, src)
-    mediadir = os.path.join(args.outdir, group)          # doc dung nhom da render
-    out = args.out or os.path.join("review", group + ".png")  # montage theo source
+    out = args.out or os.path.join("review", group + ".preview.png")
     os.makedirs(os.path.dirname(os.path.abspath(out)) or ".", exist_ok=True)
+    duration, sw, sh, _ = probe(src)
 
     W, H = args.tile_w, args.tile_h
+    workdir = tempfile.mkdtemp(prefix="mc_preview_")
     inputs, filters, labels = [], [], []
-    present = 0
-    for scene in scenes:
-        name = _require(scene, "name", "scene")
-        cfg = RenderConfig.from_scene(scene, defaults)
-        media = os.path.join(mediadir, name + "." + cfg.format)
-        if not os.path.exists(media):
-            print(f"  [!] thieu {media} — bo qua")
-            continue
-        t = max(0.0, cfg.duration * args.frac)
-        inputs += ["-ss", f"{t:.2f}", "-i", media]
-        lbl = f"{name} {scene.get('start', '')}s"
-        filters.append(f"[{present}:v]scale={W}:{H}:force_original_aspect_ratio=decrease,"
-                       f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2{_label(lbl, 14)}[v{present}]")
-        labels.append(f"[v{present}]")
-        present += 1
+    cards, present = [], 0
+    try:
+        for i, scene in enumerate(scenes, 1):
+            name = _require(scene, "name", f"scene #{i}")
+            start = hhmmss_to_sec(_require(scene, "start", f"scene '{name}'"))
+            cfg = RenderConfig.from_scene(scene, defaults)
+            dur = min(cfg.duration, max(0.5, duration - start))
+            fx, fy = detect_focus(src, start, dur, sw, sh, cfg.focus)
+            crop = crop_rect(sw, sh, fx, fy)
+            vf = build_vf(crop, cfg, still=True)
+            t = start + dur * args.frac
+            still = os.path.join(workdir, f"{present:02d}_{name}.png")
+            export_still(src, t, vf, still)
+            sc = score_scene(src, start, dur, crop)
 
-    if present == 0:
-        raise SystemExit("Khong co clip nao de review (chay `render` truoc).")
+            cards.append({"name": name, "start": round(start, 2), "format": cfg.format,
+                          "focus": cfg.focus, "focus_xy": [round(fx, 3), round(fy, 3)],
+                          "crop": {"w": crop[0], "h": crop[1], "x": crop[2], "y": crop[3]},
+                          "score": sc, "note": scene.get("note", "")})
 
-    cols = min(args.cols, present)
-    rows = math.ceil(present / cols)
-    layout = "|".join(f"{(i % cols) * W}_{(i // cols) * H}" for i in range(present))
-    fc = ";".join(filters) + ";" + "".join(labels) + \
-        f"xstack=inputs={present}:layout={layout}:fill=black"
+            inputs += ["-i", still]
+            stotal = sc.get("total", 0.0)
+            lbl = f"{name} {start:.0f}s S={stotal:.0f}"
+            filters.append(f"[{present}:v]scale={W}:{H}:force_original_aspect_ratio=decrease,"
+                           f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2{_label(lbl, 14)}[v{present}]")
+            labels.append(f"[v{present}]")
+            present += 1
 
-    ff([*inputs, "-filter_complex", fc, "-frames:v", "1", out])
-    print(f"[review] {group}: {present} clip ({cols}x{rows}) -> {out}")
+        if present == 0:
+            raise SystemExit("scenario.json khong co scene nao.")
+
+        cols = min(args.cols, present)
+        rows = math.ceil(present / cols)
+        layout = "|".join(f"{(i % cols) * W}_{(i // cols) * H}" for i in range(present))
+        fc = ";".join(filters) + ";" + "".join(labels) + \
+            f"xstack=inputs={present}:layout={layout}:fill=black"
+        ff([*inputs, "-filter_complex", fc, "-frames:v", "1", out])
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+    scpath = os.path.splitext(out)[0] + ".scores.json"
+    ranked = sorted(cards, key=lambda c: c["score"].get("total", 0.0), reverse=True)
+    with open(scpath, "w", encoding="utf-8") as fh:
+        json.dump({"source": src, "group": group, "scenes_by_score": ranked},
+                  fh, ensure_ascii=False, indent=2)
+
+    print(f"[preview] {group}: {present} scene ({cols}x{rows}) -> {out}")
+    print(f"          scorecard -> {scpath}")
+    if cards and not cards[0]["score"].get("available", False):
+        print("          [!] khong cham diem duoc (thieu OpenCV?) — chi co montage.")
+    print("          xep hang epic (cao = nen giu):")
+    for c in ranked:
+        s = c["score"]
+        sub = s.get("sub", {})
+        subs = " ".join(f"{k}={sub[k]:.2f}" for k in
+                        ("detail", "motion", "contrast", "color", "fit")) if sub else ""
+        low = "  <-- can nhac bo" if s.get("total", 0.0) < EPIC_LOW else ""
+        print(f"          {s.get('total', 0):5.1f}  {c['name']:<22} {c['start']:.0f}s  {subs}{low}")
 
 
 # ============================================================ main ============
@@ -259,13 +305,15 @@ def main():
     p.add_argument("--dry-run", action="store_true")
     p.set_defaults(func=cmd_render)
 
-    p = sub.add_parser("review", parents=[common], help="B5: ghep bang danh gia")
-    p.add_argument("--out", default=None, help="File montage (mac dinh: review/<group>.png).")
+    p = sub.add_parser("preview", parents=[common], aliases=["review"],
+                       help="B4: preview 240x320 + cham diem epic TRUOC khi render")
+    p.add_argument("--out", default=None,
+                   help="File montage (mac dinh: review/<group>.preview.png).")
     p.add_argument("--frac", type=float, default=0.4, help="Vi tri khung lay mau (0..1).")
     p.add_argument("--cols", type=int, default=4)
     p.add_argument("--tile-w", type=int, default=180)
     p.add_argument("--tile-h", type=int, default=240)
-    p.set_defaults(func=cmd_review)
+    p.set_defaults(func=cmd_preview)
 
     args = ap.parse_args()
     require_tools()
