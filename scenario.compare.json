@@ -1,0 +1,20 @@
+{
+  "source": "source/mvrW4aKwAXw.mp4",
+  "defaults": {
+    "format": "gif",
+    "duration": 9.0,
+    "fps": 20,
+    "colors": 160,
+    "dither": "bayer:bayer_scale=2",
+    "loop": 0,
+    "sharpen": 1.4,
+    "focus": "auto",
+    "spotlight": true,
+    "spotlight_strength": 0.6,
+    "enhance": true
+  },
+  "scenes": [
+    { "name": "scene_3_raiden-closeup__tuned84",  "start": 84.0,  "note": "TUNED tu 86.0s (+3.1)" },
+    { "name": "scene_7_sword-draw__tuned100",     "start": 100.0, "focus": "center", "note": "TUNED tu 99.0s (+7.4)" }
+  ]
+}

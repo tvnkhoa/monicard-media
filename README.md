@@ -95,6 +95,8 @@ python mc.py contact source/XXXX.mp4 --start 90 --end 110 --interval 0.5   # soi
 python mc.py preview scenario.json                         # -> review/<group>.preview.png + .scores.json
 #   nhìn montage 240x320 + bảng điểm epic, bỏ/đổi mốc các scene yếu rồi mới render
 #   (alias: `mc.py review` chạy đúng lệnh preview này)
+python mc.py preview scenario.json --tune                  # + tự quét quanh mỗi scene, đề xuất mốc epic hơn
+#   -> ghi scenario.tuned.json (mốc đã tinh chỉnh) để xem lại & copy đè lên scenario.json
 
 # B5 — render các đoạn đã chốt
 python mc.py render scenario.json                          # -> output/<group>/<name>.gif + render_manifest.json
@@ -111,6 +113,12 @@ python mc.py render scenario.json --only scene_7           # render lại chỉ 
 5. **Khớp khung dọc** (`fit`) — điểm nhấn nằm gọn trong crop 240×320, không cắt cụt chủ thể.
 
 Ngoài ra (mắt tự xét): tránh mốc trùng cắt cảnh/letterbox/chữ; ưu tiên đoạn nhạc lên cao trào. `preview` gắn cờ scene điểm thấp là "cân nhắc bỏ".
+
+**Điểm dùng để xếp hạng, không phải chuẩn đậu/rớt tuyệt đối** — thang này heuristic tương đối (MV hành động thường rơi vào 60–75), nên đừng đặt mốc cứng kiểu "dưới 80 là bỏ". Khi một scene điểm thấp, phản xạ đúng là **cải thiện trước** (thường do chọn sai mốc/crop), không phải bỏ ngay: chạy `preview --tune` để quét ±`--tune-window` giây (mặc định 2s, bước `--tune-step` 0.5s) quanh mỗi scene, chấm điểm từng cửa sổ và đề xuất mốc điểm cao nhất (chỉ khi tăng ≥ `--tune-min-gain`, mặc định 2 điểm). Kết quả ghi ra `scenario.tuned.json` để xem lại rồi copy đè — mốc được đề xuất còn được **dò lại focus** nên crop khớp hơn. Việc bỏ hẳn scene nên là quyết định của mắt người trên montage, hoặc theo mức tương đối (nhóm yếu nhất), chứ không phải ngưỡng tuyệt đối.
+
+**Tốc độ preview/tune** — chấm điểm phải seek video rất nhiều lần; hai cơ chế tăng tốc:
+- `--workers N` (mặc định `min(8, số CPU)`): chấm nhiều scene **song song** (cv2 decode + ffmpeg đều nhả GIL).
+- Proxy thu nhỏ: trước khi chấm, tự tạo một bản `--proxy-w` px (mặc định 360) nhiều keyframe → seek gần như miễn phí; `score_scene` vốn đã hạ về 240px nên điểm gần như y hệt. Đặt `--proxy-w 0` để tắt (chấm thẳng trên source). Riêng dò focus và ảnh montage vẫn dùng source gốc để giữ độ nét.
 
 > **Output gom theo source** để tránh lẫn lộn giữa các video: `<group>` = field `"project"` trong scenario (nếu có), nếu không thì lấy theo tên file source. VD `output/mvrW4aKwAXw/scene_1.gif`. `contact` lấy group theo tên video (đổi bằng `--group`). One-shot `monicard_gif.py` không gom — ghi thẳng vào `-o`.
 

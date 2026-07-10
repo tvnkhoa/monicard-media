@@ -1,0 +1,54 @@
+{
+  "source": "source/mvrW4aKwAXw.mp4",
+  "defaults": {
+    "format": "gif",
+    "duration": 9.0,
+    "fps": 20,
+    "colors": 160,
+    "dither": "bayer:bayer_scale=2",
+    "loop": 0,
+    "sharpen": 1.4,
+    "focus": "auto",
+    "spotlight": true,
+    "spotlight_strength": 0.6,
+    "enhance": true
+  },
+  "scenes": [
+    {
+      "name": "scene_1_yae",
+      "start": 4.0,
+      "note": "Yae Miko intro, toc hong, cam quat"
+    },
+    {
+      "name": "scene_2_raiden-reveal",
+      "start": 25.0,
+      "note": "Raiden lo dien, hoa/dua tay"
+    },
+    {
+      "name": "scene_3_raiden-closeup",
+      "start": 84.0,
+      "note": "Close-up thanh thoat, nham mat"
+    },
+    {
+      "name": "scene_4_red-dramatic",
+      "start": 116.5,
+      "note": "Close-up am do kich tinh"
+    },
+    {
+      "name": "scene_5_combat",
+      "start": 124.0,
+      "note": "Combat bay + vong nang luong"
+    },
+    {
+      "name": "scene_6_crow-ending",
+      "start": 137.0,
+      "note": "Raiden + qua, dua tay"
+    },
+    {
+      "name": "scene_7_sword-draw",
+      "start": 100.0,
+      "focus": "center",
+      "note": "Rut kiem Musou Isshin"
+    }
+  ]
+}

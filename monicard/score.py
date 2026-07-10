@@ -28,10 +28,13 @@ def _mean(xs):
     return sum(xs) / len(xs) if xs else 0.0
 
 
-def score_scene(src, start, dur, crop):
+def score_scene(src, start, dur, crop, samples=None):
     """Tra ve dict {total, available, sub{...}, raw{...}} cho 1 doan.
 
     total 0..100; available=False neu thieu OpenCV / khong doc duoc frame.
+    `crop` = (wf, hf, xf, yf) dang PHAN SO (0..1) cua khung hinh -> score_scene
+    doc lap do phan giai: chay tren source that hay proxy thu nho deu ra cung diem.
+    `samples`: so frame lay mau (mac dinh EPIC_SAMPLES); giam de quet nhanh (tune).
     """
     try:
         import cv2
@@ -39,11 +42,12 @@ def score_scene(src, start, dur, crop):
     except Exception:
         return {"total": 0.0, "available": False, "note": "thieu OpenCV (opencv-python-headless)"}
 
+    n = max(2, int(samples)) if samples else EPIC_SAMPLES
     cap = cv2.VideoCapture(src)
-    cw, ch, x, y = crop
+    wf, hf, xf, yf = crop
     grays, details, contrasts, colors, fits = [], [], [], [], []
-    for i in range(EPIC_SAMPLES):
-        t = start + dur * (i + 0.5) / EPIC_SAMPLES
+    for i in range(n):
+        t = start + dur * (i + 0.5) / n
         cap.set(cv2.CAP_PROP_POS_MSEC, t * 1000)
         ok, frame = cap.read()
         if not ok:
@@ -57,10 +61,11 @@ def score_scene(src, start, dur, crop):
         details.append(float(edge.mean()))
         contrasts.append(float(gray.std()))
         colors.append(_colorfulness(small, np))
-        # fit: nang luong bien trong khung crop / tong (crop o toa do goc -> scale ve proc)
-        xs, ys = int(x * scale), int(y * scale)
-        xe = min(edge.shape[1], xs + max(1, int(cw * scale)))
-        ye = min(edge.shape[0], ys + max(1, int(ch * scale)))
+        # fit: nang luong bien trong khung crop / tong (crop phan so -> px cua proc frame)
+        ph, pw = edge.shape[:2]
+        xs, ys = int(xf * pw), int(yf * ph)
+        xe = min(pw, xs + max(1, int(wf * pw)))
+        ye = min(ph, ys + max(1, int(hf * ph)))
         tot = float(edge.sum()) or 1.0
         fits.append(float(edge[ys:ye, xs:xe].sum()) / tot)
         grays.append(gray)
@@ -91,3 +96,40 @@ def score_scene(src, start, dur, crop):
         "sub": {k: round(v, 3) for k, v in norm.items()},
         "raw": {k: round(v, 2) for k, v in raw.items()},
     }
+
+
+def tune_scene(src, base_start, dur, crop, window, step, total_dur, samples=3,
+               workers=1):
+    """Quet cac moc bat dau quanh `base_start` de tim doan diem epic cao nhat.
+
+    Cham diem tung ung vien bang CUNG mot khung crop va `samples` frame (mac dinh
+    3 — coarse, chi de XEP HANG cac cua so; caller do lai focus + cham lai day du
+    tai moc thang cuoc). `workers`>1 => cham cac ung vien song song (cv2 nha GIL).
+    Tra ve (best_start, best_total, scan) voi scan = list[(start, total)].
+    """
+    lo, hi = 0.0, max(0.0, total_dur - dur)
+    n = max(0, int(round(window / step))) if step > 0 else 0
+    offs = [i * step for i in range(-n, n + 1)]
+    seen, cands = set(), []
+    for o in offs:
+        s = min(hi, max(lo, base_start + o))
+        key = round(s, 3)
+        if key not in seen:
+            seen.add(key)
+            cands.append(key)
+
+    def _score(s):
+        sc = score_scene(src, s, dur, crop, samples=samples)
+        return (s, sc.get("total", 0.0)) if sc.get("available") else None
+
+    if workers and workers > 1 and len(cands) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(workers, len(cands))) as ex:
+            scan = [r for r in ex.map(_score, cands) if r]
+    else:
+        scan = [r for r in (_score(s) for s in cands) if r]
+
+    if not scan:
+        return base_start, 0.0, scan
+    best = max(scan, key=lambda r: r[1])
+    return best[0], best[1], scan

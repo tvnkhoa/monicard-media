@@ -26,7 +26,7 @@ from .ffmpeg import FFMPEG, FFPROBE, ff, require_tools, run, seek_input
 from .filters import build_vf
 from .probe import hhmmss_to_sec, probe
 from .render import render_segment, warn_odd_fps
-from .score import score_scene
+from .score import score_scene, tune_scene
 
 __all__ = [
     "RENDER_DEFAULTS", "RenderConfig", "TARGET_W", "TARGET_H", "TARGET_AR",
@@ -35,4 +35,5 @@ __all__ = [
     "compute_activity", "pick_segments", "detect_focus", "crop_rect",
     "build_vf", "get_exporter", "export_thumbnails", "export_still",
     "register", "EXPORTERS", "render_segment", "warn_odd_fps", "score_scene",
+    "tune_scene",
 ]
