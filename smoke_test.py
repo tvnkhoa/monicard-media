@@ -73,13 +73,13 @@ def main():
               "--format", "mp4", "-o", mp4])
         _assert_file(mp4)
 
-        print("[4] mc.py contact")
+        print("[4] mc.py contact (gom theo source: review/clip/)")
         review = os.path.join(tmp, "review")
         _run([PY, "mc.py", "contact", clip, "--interval", "1",
               "--cols", "3", "--rows", "2", "--outdir", review])
-        _assert_file(os.path.join(review, "contact_01.png"))
+        _assert_file(os.path.join(review, "clip", "contact_01.png"))
 
-        print("[5] mc.py render (GIF + MP4)")
+        print("[5] mc.py render (GIF + MP4, gom theo source: output/clip/)")
         scenario = os.path.join(tmp, "scenario.json")
         outdir = os.path.join(tmp, "output")
         with open(scenario, "w", encoding="utf-8") as fh:
@@ -93,11 +93,17 @@ def main():
                 ],
             }, fh)
         _run([PY, "mc.py", "render", scenario, "--outdir", outdir])
-        _assert_file(os.path.join(outdir, "s1_gif.gif"))
-        _assert_file(os.path.join(outdir, "s2_mp4.mp4"))
-        _assert_file(os.path.join(outdir, "render_manifest.json"))
+        grp = os.path.join(outdir, "clip")   # group = ten file source (clip.mp4)
+        _assert_file(os.path.join(grp, "s1_gif.gif"))
+        _assert_file(os.path.join(grp, "s2_mp4.mp4"))
+        _assert_file(os.path.join(grp, "render_manifest.json"))
 
-        print("[6] import shim")
+        print("[6] mc.py review (montage -> review/clip.png)")
+        _run([PY, "mc.py", "review", scenario, "--outdir", outdir,
+              "--out", os.path.join(tmp, "review_clip.png")])
+        _assert_file(os.path.join(tmp, "review_clip.png"))
+
+        print("[7] import shim")
         _run([PY, "-c", "import monicard_gif, mc"])
 
         print("\n[PASS] tat ca smoke test deu xanh.")

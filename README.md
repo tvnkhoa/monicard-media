@@ -86,25 +86,28 @@ Với video nhiều cảnh (MV, trailer), chọn đoạn bằng mắt cho kết 
 python mc.py download "https://youtu.be/XXXX"
 
 # B2 — xuất contact sheet (khung + timestamp) để xem & phân tích
-python mc.py contact source/XXXX.mp4 --interval 2          # -> review/contact_*.png
+python mc.py contact source/XXXX.mp4 --interval 2          # -> review/XXXX/contact_*.png
 python mc.py contact source/XXXX.mp4 --start 90 --end 110 --interval 0.5   # soi kỹ 1 vùng
 
 # B3 — viết scenario.json (danh sách đoạn spotlight, xem mẫu scenario.json)
 
 # B4 — render tất cả đoạn
-python mc.py render scenario.json                          # -> output/<name>.gif + render_manifest.json
+python mc.py render scenario.json                          # -> output/<group>/<name>.gif + render_manifest.json
 python mc.py render scenario.json --dry-run                # chỉ in kế hoạch + focus, không render
 python mc.py render scenario.json --only scene_7           # render lại chỉ 1 (hoặc vài) scene
 
 # B5 — ghép bảng đánh giá rồi tinh chỉnh scenario.json và lặp lại B4
-python mc.py review scenario.json                          # -> review/review.png
+python mc.py review scenario.json                          # -> review/<group>.png
 ```
+
+> **Output gom theo source** để tránh lẫn lộn giữa các video: `<group>` = field `"project"` trong scenario (nếu có), nếu không thì lấy theo tên file source. VD `output/mvrW4aKwAXw/scene_1.gif`. `contact` lấy group theo tên video (đổi bằng `--group`). One-shot `monicard_gif.py` không gom — ghi thẳng vào `-o`.
 
 **`scenario.json`** — mỗi scene kế thừa `defaults`, có thể override từng khoá (`start`, `duration`, `focus`, `fps`, `colors`, `spotlight_strength`, `note`...):
 
 ```json
 {
   "source": "source/XXXX.mp4",
+  "project": "genshin-mv",
   "defaults": { "format": "gif", "duration": 9.0, "fps": 20,
                 "colors": 160, "dither": "bayer:bayer_scale=2", "sharpen": 1.4,
                 "focus": "auto", "spotlight_strength": 0.6 },

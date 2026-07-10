@@ -72,6 +72,16 @@ def _load_scenario(path):
             raise SystemExit(f"scenario.json khong hop le: {e}")
 
 
+def _stem(path):
+    """Ten file (khong duoi) — dung lam ten nhom output theo source."""
+    return os.path.splitext(os.path.basename(path))[0]
+
+
+def _group_name(spec, src):
+    """Ten nhom: field 'project' neu co, khong thi lay theo ten file source."""
+    return spec.get("project") or _stem(src)
+
+
 # ============================================================ step 1 =========
 def cmd_download(args):
     src = download_youtube(args.url, args.source_dir, args.res)
@@ -82,10 +92,12 @@ def cmd_download(args):
 def cmd_contact(args):
     """Xuat contact sheet(s) co dong dau timestamp THAT (giay) de phan tich."""
     video = os.path.abspath(args.video)
+    group = args.group or _stem(video)
+    outdir = os.path.join(args.outdir, group)   # gom theo source, tranh lan lon
     duration, sw, sh, sfps = probe(video)
     start = hhmmss_to_sec(args.start) if args.start else 0.0
     end = hhmmss_to_sec(args.end) if args.end else duration
-    os.makedirs(args.outdir, exist_ok=True)
+    os.makedirs(outdir, exist_ok=True)
 
     step = max(1, int(round(args.interval * sfps)))   # 1 khung moi `interval` giay
     per_sheet = args.cols * args.rows
@@ -94,7 +106,7 @@ def cmd_contact(args):
     sheets, t, idx = [], start, 1
     while t < end - 1e-6:
         cs, ce = t, min(end, t + span)
-        out = os.path.join(args.outdir, f"contact_{idx:02d}.png")
+        out = os.path.join(outdir, f"contact_{idx:02d}.png")
         vf = (f"select='between(t\\,{cs:.3f}\\,{ce:.3f})*not(mod(n\\,{step}))'"
               f",scale={args.width}:-1{_label('%{pts\\:hms}', raw=True)}"
               f",tile={args.cols}x{args.rows}:margin=4:padding=2")
@@ -120,11 +132,15 @@ def cmd_render(args):
         scenes = [s for s in scenes if s.get("name") in wanted]
         if not scenes:
             raise SystemExit(f"Khong co scene khop --only={args.only}")
-    os.makedirs(args.outdir, exist_ok=True)
+
+    group = _group_name(spec, src)
+    outdir = os.path.join(args.outdir, group)   # gom theo source, tranh lan lon
+    os.makedirs(outdir, exist_ok=True)
 
     if not os.path.exists(src):
         raise SystemExit(f"Khong tim thay source: {src}")
     duration, sw, sh, _ = probe(src)
+    print(f"[render] nhom '{group}' -> {outdir}/")
 
     workdir = tempfile.mkdtemp(prefix="mc_render_")
     manifest = []
@@ -134,7 +150,7 @@ def cmd_render(args):
             start = hhmmss_to_sec(_require(scene, "start", f"scene '{name}'"))
             cfg = RenderConfig.from_scene(scene, defaults)
             dur = min(cfg.duration, max(0.5, duration - start))
-            out = os.path.join(args.outdir, name + "." + cfg.format)
+            out = os.path.join(outdir, name + "." + cfg.format)
 
             print(f"[{i}/{len(scenes)}] {name} [{cfg.format}]: {start:.1f}s +{dur:.1f}s "
                   f"focus={cfg.focus} @{cfg.resolved_fps():g}fps "
@@ -159,9 +175,10 @@ def cmd_render(args):
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
 
-    mpath = os.path.join(args.outdir, "render_manifest.json")
+    mpath = os.path.join(outdir, "render_manifest.json")
     with open(mpath, "w", encoding="utf-8") as fh:
-        json.dump({"source": src, "scenes": manifest}, fh, ensure_ascii=False, indent=2)
+        json.dump({"source": src, "group": group, "scenes": manifest},
+                  fh, ensure_ascii=False, indent=2)
     print(f"[render] manifest -> {mpath}")
 
 
@@ -169,9 +186,14 @@ def cmd_render(args):
 def cmd_review(args):
     """Ghep 1 khung giua moi clip (theo scenario) thanh 1 bang de danh gia."""
     spec = _load_scenario(args.scenario)
+    src = _require(spec, "source", "scenario.json")
     defaults = spec.get("defaults", {})
     scenes = _require(spec, "scenes", "scenario.json")
-    os.makedirs(os.path.dirname(os.path.abspath(args.out)) or ".", exist_ok=True)
+
+    group = _group_name(spec, src)
+    mediadir = os.path.join(args.outdir, group)          # doc dung nhom da render
+    out = args.out or os.path.join("review", group + ".png")  # montage theo source
+    os.makedirs(os.path.dirname(os.path.abspath(out)) or ".", exist_ok=True)
 
     W, H = args.tile_w, args.tile_h
     inputs, filters, labels = [], [], []
@@ -179,7 +201,7 @@ def cmd_review(args):
     for scene in scenes:
         name = _require(scene, "name", "scene")
         cfg = RenderConfig.from_scene(scene, defaults)
-        media = os.path.join(args.outdir, name + "." + cfg.format)
+        media = os.path.join(mediadir, name + "." + cfg.format)
         if not os.path.exists(media):
             print(f"  [!] thieu {media} — bo qua")
             continue
@@ -200,8 +222,8 @@ def cmd_review(args):
     fc = ";".join(filters) + ";" + "".join(labels) + \
         f"xstack=inputs={present}:layout={layout}:fill=black"
 
-    ff([*inputs, "-filter_complex", fc, "-frames:v", "1", args.out])
-    print(f"[review] {present} clip ({cols}x{rows}) -> {args.out}")
+    ff([*inputs, "-filter_complex", fc, "-frames:v", "1", out])
+    print(f"[review] {group}: {present} clip ({cols}x{rows}) -> {out}")
 
 
 # ============================================================ main ============
@@ -223,7 +245,8 @@ def main():
     p.add_argument("--cols", type=int, default=8)
     p.add_argument("--rows", type=int, default=11)
     p.add_argument("--width", type=int, default=240, help="Be rong moi o (px).")
-    p.add_argument("--outdir", default="review")
+    p.add_argument("--outdir", default="review", help="Thu muc goc (sheet vao <outdir>/<group>/).")
+    p.add_argument("--group", help="Ten nhom (mac dinh: theo ten file video).")
     p.set_defaults(func=cmd_contact)
 
     # parent chung cho render + review (scenario + --outdir)
@@ -237,7 +260,7 @@ def main():
     p.set_defaults(func=cmd_render)
 
     p = sub.add_parser("review", parents=[common], help="B5: ghep bang danh gia")
-    p.add_argument("--out", default="review/review.png")
+    p.add_argument("--out", default=None, help="File montage (mac dinh: review/<group>.png).")
     p.add_argument("--frac", type=float, default=0.4, help="Vi tri khung lay mau (0..1).")
     p.add_argument("--cols", type=int, default=4)
     p.add_argument("--tile-w", type=int, default=180)
