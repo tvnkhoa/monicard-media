@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Downloaded source videos (large, re-fetchable)
+source/
+
+# Rendered outputs (generated)
+output/
+
+# Generated review/contact sheets
+review/
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
