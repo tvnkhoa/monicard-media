@@ -48,7 +48,7 @@ python monicard_gif.py "https://youtu.be/XXXX" --dry-run --keep
 | `--no-spotlight` | off | Tắt hiệu ứng vignette spotlight |
 | `--spotlight-strength` | `0.6` | Độ mạnh vignette (0..1) |
 | `--no-enhance` | off | Tắt tăng tương phản/độ bão hòa màu |
-| `--fps` | `12.5` | FPS của GIF. **Nên chia hết 100 (25/20/12.5/10)** — nếu không (vd 18, 12) độ trễ khung GIF lẻ → **giật**. |
+| `--fps` | `12.5` gif / `30` mp4 | FPS. Với **GIF nên chia hết 100 (25/20/12.5/10)** — nếu không (vd 18, 12) độ trễ khung GIF lẻ → **giật**. MP4 không bị ràng buộc này. |
 | `--colors` | `256` | Số màu (≤256) |
 | `--dither` | `sierra2_4a` | Kiểu dither |
 | `--loop` | `0` | Số lần lặp (0 = vô hạn) |
@@ -73,7 +73,7 @@ Video tải từ YouTube được **giữ lại** trong `source/<video_id>.mp4`.
 
 - Màn hình 240×320 nên GIF được crop **dọc**; crop-zoom giúp chủ thể to & rõ thay vì bóp méo toàn khung.
 - Bộ nhớ thiết bị hạn chế: nếu file > ~4MB, script sẽ cảnh báo — giảm `--duration`, `--fps` hoặc `--colors`.
-- **Dùng GIF cho MoniCard.** Thiết bị **đơ** với H.264 nặng (High 4:4:4 + bitrate cao) — tránh MP4 nặng.
+- **MoniCard chơi được cả GIF lẫn MP4** — đã xác nhận thiết bị play được cả High 4:4:4 Predictive (yuv444p). **MP4 nhẹ hơn (~3×) và mượt hơn** GIF (không giới hạn 256 màu, không lỗi timing centisecond). Nếu thiết bị kén 1 clip thì fallback `profile: baseline` + `pix_fmt: yuv420p`. Ngân sách bộ nhớ ~6MB/clip.
 - **Độ mượt = fps cao** (nhưng phải chia hết 100: 25/20/12.5/10). Đánh đổi: fps cao = file to. 20fps/9s ≈ 4.4–6.5MB; nếu thiết bị không nạp nổi thì hạ `fps` xuống 12.5 (~4MB).
 - **Dung lượng GIF do số khung × chi tiết chuyển động quyết định**, không phải số màu — giảm màu gần như vô ích; muốn nhẹ hãy giảm `fps` hoặc `duration`. `bayer` nén tốt hơn `sierra2_4a` và ít shimmer hơn.
 
