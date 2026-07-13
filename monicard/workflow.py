@@ -242,14 +242,16 @@ def cmd_render(args):
                                   dry_run=args.dry_run)
             fx, fy = plan["focus"]
             crop = plan["crop"]
+            final_dur = plan.get("dur", dur)   # co the ngan hon neu fit_mode="trim"
             size_kb = round(plan["size_kb"]) if plan["size_kb"] is not None else None
             if args.dry_run:
                 print(f"        focus=({fx:.2f},{fy:.2f}) crop={crop[0]}x{crop[1]} (dry)")
             else:
                 flag = "  [!] >4MB" if (cfg.format == "gif" and size_kb > SIZE_WARN_KB) else ""
-                print(f"        -> {out}  ({size_kb} KB){flag}")
+                trimmed = f"  (tia {dur:.1f}s->{final_dur:.1f}s)" if abs(final_dur - dur) > 0.05 else ""
+                print(f"        -> {out}  ({size_kb} KB){flag}{trimmed}")
             manifest.append({"name": name, "format": cfg.format, "start": round(start, 2),
-                             "duration": round(dur, 2),
+                             "duration": round(final_dur, 2),
                              "fps": plan.get("fps", cfg.resolved_fps()),
                              "focus": cfg.focus,
                              "focus_xy": [round(fx, 3), round(fy, 3)],

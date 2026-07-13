@@ -10,7 +10,9 @@ vao CutScript (CLI) hoac render_manifest.json (workflow).
 import dataclasses
 import os
 
-from .config import CS_PER_SEC, ODD_FPS_TOL, SIZE_LADDER, snap_gif_fps
+from .config import (CS_PER_SEC, CUT_MIN_DUR, ODD_FPS_TOL, SIZE_LADDER,
+                     snap_gif_fps)
+from .detect.boundary import detect_shot_boundaries
 from .detect.focus import crop_rect, detect_focus
 from .export import get_exporter
 from .filters import build_vf
@@ -65,6 +67,46 @@ def fit_gif_to_budget(src, start, dur, vf, cfg, workdir, out_path, max_kb):
     return size
 
 
+def fit_gif_by_trim(src, start, dur, vf, cfg, workdir, out_path, max_kb):
+    """Ep GIF <= max_kb bang cach CAT bot tung SHOT nguyen tu cuoi — KHONG doi chat luong.
+
+    Triet ly "khong thua" cua nguoi dung: mot phan canh gom nhieu "doan" (shot giua 2
+    hard-cut); neu lay het ma vuot max_kb thi bo bot doan cuoi, ket thuc dung tai mot cut
+    SACH — khong bao gio cat lung giua 1 doan (khong lay 4,1 hay 4,4 doan). Giu nguyen
+    mau/dither/net (khac fit_gif_to_budget von ha chat luong).
+
+    Quet hard-cut trong [start, start+dur]; diem ket thuc ung vien = cac ranh gioi shot
+    tu lon -> nho, san it nhat 1 doan dau (>= CUT_MIN_DUR). Dung o `end` lon nhat cho
+    size <= max_kb. Het moc ma van vuot -> giu ban ngan nhat + canh bao (ha fps / dung
+    mp4). Tra ve (size_kb, dur_thuc_te).
+    """
+    exporter = get_exporter("gif")
+    size = _kb(out_path)
+    if size <= max_kb:
+        return size, dur
+    boundaries, _profile = detect_shot_boundaries(src, workdir, start, start + dur)
+    floor_end = start + min(CUT_MIN_DUR, dur)   # luon giu >= 1 doan dau
+    cands = sorted({b for b in boundaries
+                    if floor_end <= b < start + dur - 1e-3}, reverse=True)
+    print(f"      [size] {size:.0f}KB > {max_kb}KB — cat bot shot cuoi "
+          f"({len(cands)} moc cut, giu mau/net) ...")
+    if not cands:
+        print(f"      [size] khong co moc cut de tia (phan canh la 1 doan lien) — "
+              f"van {size:.0f}KB; ha --fps hoac dung --format mp4.")
+        return size, dur
+    last_dur = dur
+    for b in cands:
+        last_dur = round(b - start, 3)
+        exporter.export(src, start, last_dur, vf, cfg, workdir, out_path)
+        size = _kb(out_path)
+        print(f"      [size] cat con {last_dur:.2f}s -> {size:.0f}KB", flush=True)
+        if size <= max_kb:
+            return size, last_dur
+    print(f"      [size] van {size:.0f}KB > {max_kb}KB o {last_dur:.2f}s (1 doan) — "
+          f"ha --fps hoac dung --format mp4.")
+    return size, last_dur
+
+
 def render_segment(src, start, dur, cfg, workdir, out_path, src_w, src_h,
                    dry_run=False, before_export=None):
     """Render mot doan theo cfg. Tra ve {focus, crop, vf, out, size_kb, fps}.
@@ -96,7 +138,12 @@ def render_segment(src, start, dur, cfg, workdir, out_path, src_w, src_h,
         get_exporter(cfg.format).export(src, start, dur, vf, cfg, workdir, out_path)
         size = _kb(out_path)
         if cfg.format == "gif" and cfg.max_kb and cfg.max_kb > 0:
-            size = fit_gif_to_budget(src, start, dur, vf, cfg, workdir, out_path,
-                                     cfg.max_kb)
+            if cfg.fit_mode == "trim":
+                size, dur = fit_gif_by_trim(src, start, dur, vf, cfg, workdir,
+                                            out_path, cfg.max_kb)
+            else:
+                size = fit_gif_to_budget(src, start, dur, vf, cfg, workdir, out_path,
+                                         cfg.max_kb)
         plan["size_kb"] = size
+    plan["dur"] = dur
     return plan

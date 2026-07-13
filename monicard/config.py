@@ -115,7 +115,12 @@ RENDER_DEFAULTS = {
     "brightness": EQ_BRIGHTNESS,
     "sharpen": 0.0,
     "grain": 0.0,
-    "max_kb": 0,   # 0 = tat auto-fit; >0 = ep GIF xuong duoi nguong (KB) theo SIZE_LADDER
+    "max_kb": 0,   # 0 = tat auto-fit; >0 = ep GIF xuong duoi nguong (KB)
+    # cach fit khi vuot max_kb:
+    #   "quality" = giam mau/dither theo SIZE_LADDER (giu do dai) — mac dinh, hop MV thuong.
+    #   "trim"    = giu nguyen mau/net, CAT bot tung SHOT nguyen tu cuoi (snap ve hard-cut)
+    #               cho den khi lot ngan sach — "khong thua": khong cat lung giua 1 doan.
+    "fit_mode": "quality",
 }
 
 
@@ -141,6 +146,7 @@ class RenderConfig:
     sharpen: float = RENDER_DEFAULTS["sharpen"]
     grain: float = RENDER_DEFAULTS["grain"]
     max_kb: int = RENDER_DEFAULTS["max_kb"]
+    fit_mode: str = RENDER_DEFAULTS["fit_mode"]
 
     def resolved_fps(self) -> float:
         """fps thuc te: dung fps neu co, khong thi default theo format."""
@@ -163,6 +169,7 @@ class RenderConfig:
             brightness=getattr(args, "brightness", RENDER_DEFAULTS["brightness"]),
             sharpen=args.sharpen, grain=args.grain,
             max_kb=int(getattr(args, "max_kb", 0) or 0),
+            fit_mode=getattr(args, "fit_mode", RENDER_DEFAULTS["fit_mode"]),
         )
 
     @classmethod
@@ -191,4 +198,5 @@ class RenderConfig:
             brightness=float(r("brightness")),
             sharpen=float(r("sharpen")),
             grain=float(r("grain")), max_kb=int(r("max_kb")),
+            fit_mode=str(r("fit_mode")),
         )
