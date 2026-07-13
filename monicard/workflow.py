@@ -159,8 +159,9 @@ def cmd_analyze(args):
     sheets = _build_contact_sheets(video, outdir, sfps, 0.0, end,
                                    args.interval, args.cols, args.rows, args.width)
 
-    # scenario.json goi y dat canh source (project=group) de output khong lan lon.
-    scenario_path = args.scenario or f"scenario.{group}.json"
+    # scenario dat trong scenarios/<group>.json (gom theo source, khong lan root).
+    os.makedirs("scenarios", exist_ok=True)
+    scenario_path = args.scenario or os.path.join("scenarios", f"{group}.json")
     prompt = build_analyze_prompt(group, args.source_ref or video, sheets,
                                   scenario_path, target_count=args.count)
 
@@ -508,13 +509,13 @@ def main():
     p.add_argument("--group", help="Ten nhom (mac dinh: theo ten file video).")
     p.add_argument("--count", type=int, default=10,
                    help="So phan canh ung vien nen chon (> 5 de con lay top 5).")
-    p.add_argument("--scenario", help="Duong dan scenario.json se ghi (mac dinh: scenario.<group>.json).")
+    p.add_argument("--scenario", help="Duong dan scenario se ghi (mac dinh: scenarios/<group>.json).")
     p.add_argument("--source-ref", help="Gia tri 'source' ghi vao scenario (mac dinh: duong dan video).")
     p.set_defaults(func=cmd_analyze)
 
     # parent chung cho render + review (scenario + --outdir)
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("scenario", nargs="?", default="scenario.json")
+    common.add_argument("scenario", nargs="?", default="scenarios/example.json")
     common.add_argument("--outdir", default="output")
 
     p = sub.add_parser("render", parents=[common], help="B4: render tu scenario.json")

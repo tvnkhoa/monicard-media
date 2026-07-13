@@ -22,3 +22,7 @@ Thumbs.db
 
 # Generated tuned scenarios (from preview --tune)
 *.tuned.json
+
+# Working per-video scenarios (keep only the tracked example)
+scenarios/*
+!scenarios/example.json

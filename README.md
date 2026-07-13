@@ -90,24 +90,25 @@ python mc.py download "https://youtu.be/XXXX"
 
 # B2 — AI tự phân tích: xuất contact sheet + IN prompt rubric để Claude Code NHÌN & chọn cảnh
 python mc.py analyze source/XXXX.mp4                       # -> review/XXXX/contact_*.png + review/XXXX.analyze.md
-#   Claude Code Read các sheet bằng thị giác, làm theo prompt, tự ghi scenario.json
+#   Claude Code Read các sheet bằng thị giác, làm theo prompt, tự ghi scenarios/XXXX.json
 #   (chỉ muốn sheet, không kèm prompt: dùng `mc.py contact ...` như cũ)
 python mc.py contact source/XXXX.mp4 --start 90 --end 110 --interval 0.5   # soi kỹ 1 vùng
 
-# B3 — Claude ghi scenario.json (~10 ứng viên, độ dài LINH HOẠT theo nhịp mỗi cảnh)
+# B3 — Claude ghi scenarios/XXXX.json (~10 ứng viên, độ dài LINH HOẠT theo nhịp mỗi cảnh)
+#   (mọi scenario nằm trong scenarios/; chỉ scenarios/example.json được track làm mẫu)
 
 # B4 — PREVIEW + chấm điểm epic TRƯỚC khi render (không tạo GIF/MP4)
-python mc.py preview scenario.json                         # -> review/<group>.preview.png + .scores.json
+python mc.py preview scenarios/XXXX.json                   # -> review/<group>.preview.png + .scores.json
 #   nhìn montage 240x320 + bảng điểm epic, bỏ/đổi mốc các scene yếu rồi mới render
 #   (alias: `mc.py review` chạy đúng lệnh preview này)
-python mc.py preview scenario.json --tune                  # + tự quét quanh mỗi scene, đề xuất mốc epic hơn
-#   -> ghi scenario.tuned.json (mốc đã tinh chỉnh) để xem lại & copy đè lên scenario.json
+python mc.py preview scenarios/XXXX.json --tune            # + tự quét quanh mỗi scene, đề xuất mốc epic hơn
+#   -> ghi scenarios/XXXX.tuned.json (mốc đã tinh chỉnh) để xem lại & copy đè lên bản gốc
 
 # B5 — lấy top 5 theo điểm epic -> enhance màu -> GIF
-python mc.py render --top 5 scenario.json                  # chỉ render 5 scene điểm cao nhất (đọc scorecard preview)
-python mc.py render scenario.json                          # hoặc render tất cả các đoạn đã chốt
-python mc.py render scenario.json --dry-run                # chỉ in kế hoạch + focus, không render
-python mc.py render scenario.json --only scene_7           # render lại chỉ 1 (hoặc vài) scene
+python mc.py render --top 5 scenarios/XXXX.json            # chỉ render 5 scene điểm cao nhất (đọc scorecard preview)
+python mc.py render scenarios/XXXX.json                    # hoặc render tất cả các đoạn đã chốt
+python mc.py render scenarios/XXXX.json --dry-run          # chỉ in kế hoạch + focus, không render
+python mc.py render scenarios/XXXX.json --only scene_7     # render lại chỉ 1 (hoặc vài) scene
 ```
 
 **Enhance màu per-scene:** mỗi scene (hoặc `defaults`) có thể chỉnh `contrast`/`saturation`/`brightness` riêng khi `enhance: true` (mặc định 1.04 / 1.12 / 0.01) — ví dụ một cảnh cần màu rực đặt `"saturation": 1.25`.
