@@ -42,19 +42,22 @@ python monicard_gif.py "https://youtu.be/XXXX" --dry-run --keep
 | `--sharpen` | `0.0` | Làm sắc cạnh (unsharp), 0.8–1.5 là hợp lý; 0 = tắt |
 | `--grain` | `0.0` | Hạt nhiễu mô phỏng dither GIF (vd 4). **Làm file MP4 to hơn nhiều** (nhiễu khó nén) |
 | `--start` | — | Mốc bắt đầu (vd `00:31`); đặt vào là bỏ auto-highlight |
-| `--duration` | `4.0` | Độ dài đoạn cắt (giây) |
+| `--duration` | `4.0` | Độ dài đoạn cắt **tối đa** (giây); best-cut có thể chọn ngắn hơn |
+| `--min-duration` | `2.0` | Độ dài tối thiểu khi best-cut tự chọn (giây) |
+| `--auto-duration` / `--no-auto-duration` | on | Tự tối ưu độ dài: snap ranh giới cảnh + cắt đoạn chết ("không thừa không thiếu") |
 | `--candidates` | `5` | Số đoạn ứng viên ghi trong kịch bản cut |
 | `--focus` | `auto` | `auto` (bám chủ thể theo năng lượng chuyển động/biên), `center`, `face` |
 | `--no-spotlight` | off | Tắt hiệu ứng vignette spotlight |
 | `--spotlight-strength` | `0.6` | Độ mạnh vignette (0..1) |
 | `--no-enhance` | off | Tắt tăng tương phản/độ bão hòa màu |
-| `--fps` | `12.5` gif / `30` mp4 | FPS. Với **GIF nên chia hết 100 (25/20/12.5/10)** — nếu không (vd 18, 12) độ trễ khung GIF lẻ → **giật**. MP4 không bị ràng buộc này. |
+| `--fps` | `12.5` gif / `30` mp4 | FPS. Với GIF sẽ **tự snap về ước số của 100 (25/20/12.5/10/5)** — vd `18` → `20` để không giật. MP4 không bị ràng buộc này. |
 | `--colors` | `256` | Số màu (≤256) |
 | `--dither` | `sierra2_4a` | Kiểu dither |
+| `--max-kb` | `6144` | Ngân sách GIF (KB): tự giảm màu/đổi bayer để xuống dưới ngưỡng; `0` = tắt |
 | `--loop` | `0` | Số lần lặp (0 = vô hạn) |
 | `--res` | `1080` | Độ phân giải tối đa khi tải (nguồn nét hơn → downscale sạch hơn) |
 | `--source-dir` | `source` | Thư mục lưu video tải về (giữ lại, tự dùng lại lần sau) |
-| `--keep` | off | Giữ file trung gian (video, palette, thumbnail) |
+| `--keep` | off | Giữ file trung gian (video, thumbnail) |
 | `--dry-run` | off | Chỉ tạo kịch bản cut, không render GIF |
 
 ## Đầu ra
@@ -85,11 +88,13 @@ Với video nhiều cảnh (MV, trailer), chọn đoạn bằng mắt cho kết 
 # B1 — tải video
 python mc.py download "https://youtu.be/XXXX"
 
-# B2 — xuất contact sheet (khung + timestamp) để xem & phân tích
-python mc.py contact source/XXXX.mp4 --interval 2          # -> review/XXXX/contact_*.png
+# B2 — AI tự phân tích: xuất contact sheet + IN prompt rubric để Claude Code NHÌN & chọn cảnh
+python mc.py analyze source/XXXX.mp4                       # -> review/XXXX/contact_*.png + review/XXXX.analyze.md
+#   Claude Code Read các sheet bằng thị giác, làm theo prompt, tự ghi scenario.json
+#   (chỉ muốn sheet, không kèm prompt: dùng `mc.py contact ...` như cũ)
 python mc.py contact source/XXXX.mp4 --start 90 --end 110 --interval 0.5   # soi kỹ 1 vùng
 
-# B3 — viết scenario.json (danh sách đoạn spotlight, xem mẫu scenario.json)
+# B3 — Claude ghi scenario.json (~10 ứng viên, độ dài LINH HOẠT theo nhịp mỗi cảnh)
 
 # B4 — PREVIEW + chấm điểm epic TRƯỚC khi render (không tạo GIF/MP4)
 python mc.py preview scenario.json                         # -> review/<group>.preview.png + .scores.json
@@ -98,11 +103,14 @@ python mc.py preview scenario.json                         # -> review/<group>.p
 python mc.py preview scenario.json --tune                  # + tự quét quanh mỗi scene, đề xuất mốc epic hơn
 #   -> ghi scenario.tuned.json (mốc đã tinh chỉnh) để xem lại & copy đè lên scenario.json
 
-# B5 — render các đoạn đã chốt
-python mc.py render scenario.json                          # -> output/<group>/<name>.gif + render_manifest.json
+# B5 — lấy top 5 theo điểm epic -> enhance màu -> GIF
+python mc.py render --top 5 scenario.json                  # chỉ render 5 scene điểm cao nhất (đọc scorecard preview)
+python mc.py render scenario.json                          # hoặc render tất cả các đoạn đã chốt
 python mc.py render scenario.json --dry-run                # chỉ in kế hoạch + focus, không render
 python mc.py render scenario.json --only scene_7           # render lại chỉ 1 (hoặc vài) scene
 ```
+
+**Enhance màu per-scene:** mỗi scene (hoặc `defaults`) có thể chỉnh `contrast`/`saturation`/`brightness` riêng khi `enhance: true` (mặc định 1.04 / 1.12 / 0.01) — ví dụ một cảnh cần màu rực đặt `"saturation": 1.25`.
 
 **Tiêu chuẩn chọn "epic spotlight scene"** — `preview` chấm tự động 5 tiêu chí (điểm 0..100, chỉ để **xếp hạng** tham khảo; mắt người/Claude nhìn montage mới là quyết định cuối):
 

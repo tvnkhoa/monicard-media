@@ -16,7 +16,8 @@ Kien truc theo tang:
   workflow : workflow 5 buoc (python mc.py)
 """
 from .config import (RENDER_DEFAULTS, RenderConfig, TARGET_AR, TARGET_H,
-                     TARGET_W)
+                     TARGET_W, snap_gif_fps)
+from .detect.boundary import detect_shot_boundaries, optimize_cut
 from .detect.focus import crop_rect, detect_focus
 from .detect.highlight import compute_activity, pick_segments
 from .download import download_youtube, extract_video_id
@@ -33,6 +34,7 @@ __all__ = [
     "run", "ff", "seek_input", "require_tools", "FFMPEG", "FFPROBE",
     "probe", "hhmmss_to_sec", "download_youtube", "extract_video_id",
     "compute_activity", "pick_segments", "detect_focus", "crop_rect",
+    "detect_shot_boundaries", "optimize_cut", "snap_gif_fps",
     "build_vf", "get_exporter", "export_thumbnails", "export_still",
     "register", "EXPORTERS", "render_segment", "warn_odd_fps", "score_scene",
     "tune_scene",

@@ -4,11 +4,13 @@
 workflow.py — Workflow 5 buoc (do Claude dieu khien), goi qua `python mc.py ...`.
 
     1. download : tai video YouTube ve source/<id>.mp4
-    2. contact  : xuat contact sheet (khung + timestamp THAT) de xem & phan tich
-    3. (kich ban): viet scenario.json (theo rubric "epic spotlight scene")
+    2. analyze  : xuat contact sheet (khung + timestamp THAT) + IN prompt rubric ->
+                  Claude Code NHIN sheet & tu chon phan canh (do dai linh hoat).
+                  (`contact` van con: chi xuat sheet, khong kem prompt.)
+    3. (kich ban): viet scenario.json (~10 ung vien, theo rubric epic)
     4. preview  : dung khung 240x320 + CHAM DIEM epic cho tung scene, KHONG render
                   -> kiem tra quyet dinh (crop/focus/diem) TRUOC khi ton cong render
-    5. render   : doc scenario.json -> output/<group>/<name>.<fmt> cho tung doan
+    5. render --top 5 : lay 5 scene diem cao nhat -> enhance mau -> GIF theo nhom
 
 Output gom theo source (output/<group>/, review/<group>/) de khong lan lon giua
 cac video. Toan bo core dung lai tu package `monicard` (khong nhan doi rendering).
@@ -21,13 +23,15 @@ import shutil
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
-from .config import EPIC_LOW, RenderConfig, SIZE_WARN_KB
+from .config import CUT_MIN_DUR, EPIC_LOW, RenderConfig, SIZE_WARN_KB
+from .detect.boundary import optimize_cut
 from .detect.focus import crop_rect, detect_focus
 from .download import download_youtube
 from .export import export_still
 from .ffmpeg import ff, require_tools
 from .filters import build_vf
 from .probe import hhmmss_to_sec, probe
+from .prompts import build_analyze_prompt
 from .render import render_segment
 from .score import score_scene, tune_scene
 
@@ -96,6 +100,31 @@ def cmd_download(args):
 
 
 # ============================================================ step 2 =========
+def _build_contact_sheets(video, outdir, sfps, start, end, interval, cols, rows,
+                          width):
+    """Dung cac contact sheet co dong dau timestamp THAT -> list (path, cs, ce).
+
+    Dung chung cho `contact` va `analyze`. 1 khung moi `interval` giay, tile
+    cols x rows moi sheet.
+    """
+    os.makedirs(outdir, exist_ok=True)
+    step = max(1, int(round(interval * sfps)))   # 1 khung moi `interval` giay
+    span = cols * rows * interval                # so giay moi sheet phu
+
+    sheets, t, idx = [], start, 1
+    while t < end - 1e-6:
+        cs, ce = t, min(end, t + span)
+        out = os.path.join(outdir, f"contact_{idx:02d}.png")
+        vf = (f"select='between(t\\,{cs:.3f}\\,{ce:.3f})*not(mod(n\\,{step}))'"
+              f",scale={width}:-1{_label('%{pts\\:hms}', raw=True)}"
+              f",tile={cols}x{rows}:margin=4:padding=2")
+        ff(["-i", video, "-vf", vf, "-frames:v", "1", "-an", out])
+        sheets.append((out, cs, ce))
+        t = ce
+        idx += 1
+    return sheets
+
+
 def cmd_contact(args):
     """Xuat contact sheet(s) co dong dau timestamp THAT (giay) de phan tich."""
     video = os.path.abspath(args.video)
@@ -104,23 +133,9 @@ def cmd_contact(args):
     duration, sw, sh, sfps = probe(video)
     start = hhmmss_to_sec(args.start) if args.start else 0.0
     end = hhmmss_to_sec(args.end) if args.end else duration
-    os.makedirs(outdir, exist_ok=True)
 
-    step = max(1, int(round(args.interval * sfps)))   # 1 khung moi `interval` giay
-    per_sheet = args.cols * args.rows
-    span = per_sheet * args.interval                  # so giay moi sheet phu
-
-    sheets, t, idx = [], start, 1
-    while t < end - 1e-6:
-        cs, ce = t, min(end, t + span)
-        out = os.path.join(outdir, f"contact_{idx:02d}.png")
-        vf = (f"select='between(t\\,{cs:.3f}\\,{ce:.3f})*not(mod(n\\,{step}))'"
-              f",scale={args.width}:-1{_label('%{pts\\:hms}', raw=True)}"
-              f",tile={args.cols}x{args.rows}:margin=4:padding=2")
-        ff(["-i", video, "-vf", vf, "-frames:v", "1", "-an", out])
-        sheets.append((out, cs, ce))
-        t = ce
-        idx += 1
+    sheets = _build_contact_sheets(video, outdir, sfps, start, end,
+                                   args.interval, args.cols, args.rows, args.width)
 
     print(f"[contact] {video}")
     print(f"          {sw}x{sh}, {duration:.1f}s @ {sfps:.1f}fps | interval={args.interval}s")
@@ -128,19 +143,79 @@ def cmd_contact(args):
         print(f"          {out}  ({cs:.1f}s -> {ce:.1f}s)")
 
 
+# ============================================================ step 2 (analyze) =
+def cmd_analyze(args):
+    """Buoc 2: dung contact sheet + IN prompt de Claude Code tu nhin & phan tich.
+
+    Ghep 'prompt + video (frame)' lai: xuat sheet phu toan video roi in rubric +
+    huong dan ghi scenario.json (cung ghi review/<group>.analyze.md de luu lai).
+    """
+    video = os.path.abspath(args.video)
+    group = args.group or _stem(video)
+    outdir = os.path.join(args.outdir, group)
+    duration, sw, sh, sfps = probe(video)
+    end = duration
+
+    sheets = _build_contact_sheets(video, outdir, sfps, 0.0, end,
+                                   args.interval, args.cols, args.rows, args.width)
+
+    # scenario.json goi y dat canh source (project=group) de output khong lan lon.
+    scenario_path = args.scenario or f"scenario.{group}.json"
+    prompt = build_analyze_prompt(group, args.source_ref or video, sheets,
+                                  scenario_path, target_count=args.count)
+
+    prompt_path = os.path.join("review", group + ".analyze.md")
+    os.makedirs(os.path.dirname(os.path.abspath(prompt_path)) or ".", exist_ok=True)
+    with open(prompt_path, "w", encoding="utf-8") as fh:
+        fh.write(prompt + "\n")
+
+    print(f"[analyze] {video}  ({sw}x{sh}, {duration:.1f}s)")
+    print(f"[analyze] {len(sheets)} contact sheet -> {outdir}/")
+    print(f"[analyze] prompt -> {prompt_path}\n")
+    print(prompt)
+
+
 # ============================================================ step 4 =========
+def _top_names(group, n):
+    """Doc scorecard preview (review/<group>.preview.scores.json) -> top-n ten scene.
+
+    Tra ve None neu chua co scorecard (chua chay preview) -> caller bao loi ro rang.
+    """
+    scpath = os.path.join("review", group + ".preview.scores.json")
+    if not os.path.exists(scpath):
+        return None
+    with open(scpath, "r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    ranked = data.get("scenes_by_score", [])
+    return [c["name"] for c in ranked[:n] if "name" in c]
+
+
 def cmd_render(args):
     spec = _load_scenario(args.scenario)
     src = os.path.abspath(_require(spec, "source", "scenario.json"))
     defaults = spec.get("defaults", {})
     scenes = _require(spec, "scenes", "scenario.json")
+    group = _group_name(spec, src)
+
     if args.only:
         wanted = {n.strip() for n in args.only.split(",")}
         scenes = [s for s in scenes if s.get("name") in wanted]
         if not scenes:
             raise SystemExit(f"Khong co scene khop --only={args.only}")
+    elif args.top:
+        # buoc 5: lay top-N theo diem epic tu scorecard cua `preview`
+        top = _top_names(group, args.top)
+        if top is None:
+            raise SystemExit(
+                f"Chua co scorecard cho '{group}'. Chay `mc.py preview "
+                f"{args.scenario}` truoc de cham diem, roi moi --top {args.top}.")
+        keep = set(top)
+        scenes = [s for s in scenes if s.get("name") in keep]
+        # giu dung thu tu diem cao -> thap
+        order = {name: i for i, name in enumerate(top)}
+        scenes.sort(key=lambda s: order.get(s.get("name"), 1e9))
+        print(f"[render] top {args.top} theo diem epic: {', '.join(top)}")
 
-    group = _group_name(spec, src)
     outdir = os.path.join(args.outdir, group)   # gom theo source, tranh lan lon
     os.makedirs(outdir, exist_ok=True)
 
@@ -173,7 +248,8 @@ def cmd_render(args):
                 flag = "  [!] >4MB" if (cfg.format == "gif" and size_kb > SIZE_WARN_KB) else ""
                 print(f"        -> {out}  ({size_kb} KB){flag}")
             manifest.append({"name": name, "format": cfg.format, "start": round(start, 2),
-                             "duration": round(dur, 2), "fps": cfg.resolved_fps(),
+                             "duration": round(dur, 2),
+                             "fps": plan.get("fps", cfg.resolved_fps()),
                              "focus": cfg.focus,
                              "focus_xy": [round(fx, 3), round(fy, 3)],
                              "crop": {"w": crop[0], "h": crop[1], "x": crop[2], "y": crop[3]},
@@ -263,18 +339,37 @@ def cmd_preview(args):
                 print(f"  [tune] {name}: giu {base_start:.1f}s "
                       f"(S={base_sc.get('total', 0):.1f}, khong tot hon dang ke)", flush=True)
 
+        # Best-cut: de xuat DO DAI (snap canh + cat doan chet) tu `start` da chot.
+        # Chi de xuat khi lech dang ke; giu nguyen start cua epic-tune (chi lay dur).
+        prop_dur = dur
+        if args.tune:
+            # snap_start=False: giu start da chot boi epic-tune, chi de xuat DO DAI
+            # do tu dung start do -> (start, dur) khong lech nhau.
+            _os, o_dur = optimize_cut(score_src, workdir, start,
+                                      min(CUT_MIN_DUR, dur), dur, duration,
+                                      snap_start=False)
+            if abs(o_dur - dur) > 0.25:
+                prop_dur = o_dur
+                suggest = dict(suggest or {})
+                suggest["duration"] = round(o_dur, 2)
+                suggest["dur_from"] = round(dur, 2)
+                print(f"  [cut] {name}: do dai {dur:.1f}s -> {o_dur:.1f}s "
+                      f"(khong thua khong thieu)", flush=True)
+
         vf = build_vf(crop, cfg, still=True)
         t = start + dur * args.frac
         still = os.path.join(workdir, f"{i:02d}_{name}.png")
         export_still(src, t, vf, still)
         card = {"name": name, "start": round(start, 2), "format": cfg.format,
+                "duration": round(prop_dur, 2),
                 "focus": cfg.focus, "focus_xy": [round(fx, 3), round(fy, 3)],
                 "crop": {"w": crop[0], "h": crop[1], "x": crop[2], "y": crop[3]},
                 "score": sc, "base_score": base_sc.get("total", 0.0),
                 "suggest": suggest, "note": scene.get("note", "")}
         stotal = sc.get("total", 0.0)
         tag = "*" if suggest else ""
-        lbl = f"{name} {start:.0f}s{tag} S={stotal:.0f}"
+        dtag = f" ~{prop_dur:.0f}s" if abs(prop_dur - dur) > 0.25 else ""
+        lbl = f"{name} {start:.0f}s{tag}{dtag} S={stotal:.0f}"
         return {"i": i, "card": card, "still": still, "lbl": lbl}
 
     try:
@@ -345,24 +440,34 @@ def cmd_preview(args):
         low = "  <-- can nhac bo" if s.get("total", 0.0) < EPIC_LOW else ""
         print(f"          {s.get('total', 0):5.1f}  {c['name']:<22} {c['start']:.0f}s  {subs}{low}")
 
-    # --tune: bao cao de xuat moc tot hon + ghi scenario da tinh chinh de review/ap dung.
+    # --tune: bao cao de xuat moc/do dai tot hon + ghi scenario da tinh chinh de review.
     if args.tune:
         tuned = [c for c in cards if c.get("suggest")]
         if not tuned:
-            print("          [tune] khong tim thay moc nao tot hon (>= +"
-                  f"{args.tune_min_gain:g} diem) trong +/-{args.tune_window:g}s.")
+            print("          [tune] khong tim thay moc/do dai nao tot hon "
+                  f"(moc >= +{args.tune_min_gain:g} diem trong +/-{args.tune_window:g}s).")
         else:
-            print(f"          [tune] de xuat doi moc cho {len(tuned)} scene:")
+            print(f"          [tune] de xuat chinh cho {len(tuned)} scene:")
             for c in tuned:
                 sg = c["suggest"]
-                print(f"            {c['name']:<22} {sg['from']:.1f}s -> "
-                      f"{sg['start']:.1f}s  (+{sg['delta']:.1f} diem)")
+                parts = []
+                if "start" in sg:
+                    parts.append(f"moc {sg['from']:.1f}s->{sg['start']:.1f}s "
+                                 f"(+{sg['delta']:.1f}d)")
+                if "duration" in sg:
+                    parts.append(f"do dai {sg['dur_from']:.1f}s->{sg['duration']:.1f}s")
+                print(f"            {c['name']:<22} " + "; ".join(parts))
             tuned_path = os.path.splitext(args.scenario)[0] + ".tuned.json"
             new_spec = json.loads(json.dumps(spec))  # deep copy
-            sug_by = {c["name"]: c["suggest"]["start"] for c in tuned}
+            sug_by = {c["name"]: c["suggest"] for c in tuned}
             for scene in new_spec.get("scenes", []):
-                if scene.get("name") in sug_by:
-                    scene["start"] = sug_by[scene["name"]]
+                sg = sug_by.get(scene.get("name"))
+                if not sg:
+                    continue
+                if "start" in sg:
+                    scene["start"] = sg["start"]
+                if "duration" in sg:
+                    scene["duration"] = sg["duration"]
             with open(tuned_path, "w", encoding="utf-8") as fh:
                 json.dump(new_spec, fh, ensure_ascii=False, indent=2)
             print(f"          [tune] scenario da tinh chinh -> {tuned_path}"
@@ -392,6 +497,21 @@ def main():
     p.add_argument("--group", help="Ten nhom (mac dinh: theo ten file video).")
     p.set_defaults(func=cmd_contact)
 
+    p = sub.add_parser("analyze",
+                       help="B2: dung contact sheet + in prompt de AI tu phan tich")
+    p.add_argument("video")
+    p.add_argument("--interval", type=float, default=2.0, help="Giay giua cac khung mau.")
+    p.add_argument("--cols", type=int, default=8)
+    p.add_argument("--rows", type=int, default=11)
+    p.add_argument("--width", type=int, default=240, help="Be rong moi o (px).")
+    p.add_argument("--outdir", default="review", help="Thu muc goc (sheet vao <outdir>/<group>/).")
+    p.add_argument("--group", help="Ten nhom (mac dinh: theo ten file video).")
+    p.add_argument("--count", type=int, default=10,
+                   help="So phan canh ung vien nen chon (> 5 de con lay top 5).")
+    p.add_argument("--scenario", help="Duong dan scenario.json se ghi (mac dinh: scenario.<group>.json).")
+    p.add_argument("--source-ref", help="Gia tri 'source' ghi vao scenario (mac dinh: duong dan video).")
+    p.set_defaults(func=cmd_analyze)
+
     # parent chung cho render + review (scenario + --outdir)
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("scenario", nargs="?", default="scenario.json")
@@ -399,6 +519,8 @@ def main():
 
     p = sub.add_parser("render", parents=[common], help="B4: render tu scenario.json")
     p.add_argument("--only", help="Chi render cac scene co ten nay (phan tach bang dau phay).")
+    p.add_argument("--top", type=int, default=None,
+                   help="B5: chi render top-N scene diem epic cao nhat (doc scorecard preview).")
     p.add_argument("--dry-run", action="store_true")
     p.set_defaults(func=cmd_render)
 

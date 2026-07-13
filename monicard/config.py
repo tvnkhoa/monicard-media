@@ -12,6 +12,16 @@ MOT nguon su that duy nhat cho:
 from dataclasses import dataclass
 from typing import Optional
 
+
+def snap_gif_fps(fps):
+    """Snap fps GIF ve gia tri 'sach' gan nhat (chia het 100 -> khong giat).
+
+    Chon phan tu gan nhat trong CLEAN_GIF_FPS; hoa (deu khoang cach) -> chon gia
+    tri CAO hon cho muot. Chi dung cho GIF (MP4 khong bi rang buoc centisecond).
+    """
+    # CLEAN_GIF_FPS la global (dinh nghia ben duoi) — resolve khi GOI, khong khi def.
+    return min(CLEAN_GIF_FPS, key=lambda c: (abs(c - fps), -c))
+
 # ---- Thong so man hinh MoniCard (tu spec/spec.md) — SPEC CUNG, khong doi ------
 TARGET_W = 240
 TARGET_H = 320
@@ -37,14 +47,39 @@ CS_PER_SEC = 100.0          # GIF do tre khung tinh theo centisecond
 ODD_FPS_TOL = 0.02          # dung sai khi kiem tra fps chia het 100
 DEFAULT_GIF_FPS = 12.5
 DEFAULT_MP4_FPS = 30.0
+# fps GIF "sach" (chia het 100 -> do tre khung deu centisecond -> khong giat).
+# render_segment tu snap fps GIF ve gia tri gan nhat trong day nay.
+CLEAN_GIF_FPS = [25.0, 20.0, 12.5, 10.0, 5.0]
 
 # ---- Enhance / vignette ------------------------------------------------------
-EQ_FILTER = "eq=contrast=1.04:saturation=1.12:brightness=0.01"
+# Mac dinh eq (mau/tuong phan) — cac gia tri nay la default cho knob per-scene
+# contrast/saturation/brightness; filters._s_eq dung cfg de dung chuoi eq=.
+EQ_CONTRAST = 1.04
+EQ_SATURATION = 1.12
+EQ_BRIGHTNESS = 0.01
 VIGNETTE_MIN = 0.35         # angle vignette khi strength=0
 VIGNETTE_RANGE = 0.80       # bien do them theo strength (0..1)
 
 # ---- Size --------------------------------------------------------------------
 SIZE_WARN_KB = 4096         # canh bao neu GIF vuot ~4MB (bo nho thiet bi)
+DEVICE_BUDGET_KB = 6144     # ngan sach 1 clip tren thiet bi (~6MB, xem CLAUDE.md)
+# Nac giam kich thuoc GIF khi vuot ngan sach: giam so mau truoc, roi doi sang
+# dither bayer (co chu ky, nen tot hon nhieu so voi error-diffusion sierra2_4a).
+SIZE_LADDER = [
+    {"colors": 256, "dither": "sierra2_4a"},
+    {"colors": 192, "dither": "sierra2_4a"},
+    {"colors": 128, "dither": "bayer:bayer_scale=2"},
+    {"colors": 96, "dither": "bayer:bayer_scale=3"},
+    {"colors": 64, "dither": "bayer:bayer_scale=3"},
+]
+
+# ---- Best-cut (toi uu do dai doan — "khong thua khong thieu") -----------------
+CUT_MIN_DUR = 2.0           # do dai toi thieu 1 doan (khong thieu)
+SCDET_THRESHOLD = 10.0      # nguong scdet (thang 0..100): cao hon -> chi cut ro moi tinh
+CUT_SNAP_TOL = 1.0          # snap start ve ranh gioi canh trong +/- giay nay
+CUT_BOUNDARY_PAD = 1.5      # noi rong vung quet ranh gioi (giay) 2 dau
+CUT_PROBE_FPS = 10          # fps lay mau khi quet ranh gioi canh (vung nho)
+TAIL_ACTIVITY_FRAC = 0.5    # cat duoi khi motion tut duoi ti le nay so voi dinh
 
 # ---- Cham diem "epic spotlight scene" (heuristic — chi de tham khao/xep hang) -
 # 5 tieu chi (khop rubric trong CLAUDE.md/README):
@@ -75,8 +110,12 @@ RENDER_DEFAULTS = {
     "spotlight": True,
     "spotlight_strength": 0.6,
     "enhance": True,
+    "contrast": EQ_CONTRAST,        # eq mau/tuong phan — chinh per-scene khi enhance=True
+    "saturation": EQ_SATURATION,
+    "brightness": EQ_BRIGHTNESS,
     "sharpen": 0.0,
     "grain": 0.0,
+    "max_kb": 0,   # 0 = tat auto-fit; >0 = ep GIF xuong duoi nguong (KB) theo SIZE_LADDER
 }
 
 
@@ -96,8 +135,12 @@ class RenderConfig:
     spotlight: bool = RENDER_DEFAULTS["spotlight"]
     spotlight_strength: float = RENDER_DEFAULTS["spotlight_strength"]
     enhance: bool = RENDER_DEFAULTS["enhance"]
+    contrast: float = RENDER_DEFAULTS["contrast"]
+    saturation: float = RENDER_DEFAULTS["saturation"]
+    brightness: float = RENDER_DEFAULTS["brightness"]
     sharpen: float = RENDER_DEFAULTS["sharpen"]
     grain: float = RENDER_DEFAULTS["grain"]
+    max_kb: int = RENDER_DEFAULTS["max_kb"]
 
     def resolved_fps(self) -> float:
         """fps thuc te: dung fps neu co, khong thi default theo format."""
@@ -114,7 +157,12 @@ class RenderConfig:
             loop=args.loop, crf=args.crf, pix_fmt=args.pix_fmt,
             profile=args.profile, spotlight=not args.no_spotlight,
             spotlight_strength=args.spotlight_strength,
-            enhance=not args.no_enhance, sharpen=args.sharpen, grain=args.grain,
+            enhance=not args.no_enhance,
+            contrast=getattr(args, "contrast", RENDER_DEFAULTS["contrast"]),
+            saturation=getattr(args, "saturation", RENDER_DEFAULTS["saturation"]),
+            brightness=getattr(args, "brightness", RENDER_DEFAULTS["brightness"]),
+            sharpen=args.sharpen, grain=args.grain,
+            max_kb=int(getattr(args, "max_kb", 0) or 0),
         )
 
     @classmethod
@@ -138,6 +186,9 @@ class RenderConfig:
             crf=int(r("crf")), pix_fmt=r("pix_fmt"), profile=r("profile"),
             spotlight=bool(r("spotlight")),
             spotlight_strength=float(r("spotlight_strength")),
-            enhance=bool(r("enhance")), sharpen=float(r("sharpen")),
-            grain=float(r("grain")),
+            enhance=bool(r("enhance")),
+            contrast=float(r("contrast")), saturation=float(r("saturation")),
+            brightness=float(r("brightness")),
+            sharpen=float(r("sharpen")),
+            grain=float(r("grain")), max_kb=int(r("max_kb")),
         )

@@ -27,15 +27,19 @@ class Exporter:
 
 @register("gif")
 class GifExporter(Exporter):
-    """palettegen + paletteuse hai luot cho GIF chat luong cao."""
+    """palettegen + paletteuse trong MOT graph (giai ma + filter 1 lan).
+
+    `split` tach chuoi filter da xu ly cho ca palettegen (nhin het frame) va
+    paletteuse -> khong can file palette.png, khong giai ma + lanczos/eq/vignette
+    hai lan. Ket qua tuong duong ban 2-luot cu nhung ~2x nhanh hon.
+    """
     def export(self, src, start, dur, vf, cfg, workdir, out):
-        palette = os.path.join(workdir, "palette.png")
-        print("[5/5] Tao palette + xuat GIF ...")
+        print("[5/5] Xuat GIF (palettegen+paletteuse 1 graph) ...")
         ff([*seek_input(src, start, dur),
-            "-vf", f"{vf},palettegen=max_colors={cfg.colors}:stats_mode=diff",
-            palette])
-        ff([*seek_input(src, start, dur), "-i", palette,
-            "-lavfi", f"[0:v]{vf}[s];[s][1:v]paletteuse=dither={cfg.dither}:diff_mode=rectangle",
+            "-lavfi",
+            (f"[0:v]{vf},split[a][b];"
+             f"[a]palettegen=max_colors={cfg.colors}:stats_mode=diff[p];"
+             f"[b][p]paletteuse=dither={cfg.dither}:diff_mode=rectangle"),
             "-loop", str(cfg.loop), out])
 
 

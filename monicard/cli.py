@@ -15,8 +15,9 @@ import tempfile
 from dataclasses import asdict, dataclass, field
 from typing import List, Optional
 
-from .config import (RENDER_DEFAULTS, RenderConfig, SIZE_WARN_KB, TARGET_H,
-                     TARGET_W)
+from .config import (CUT_MIN_DUR, DEVICE_BUDGET_KB, RENDER_DEFAULTS,
+                     RenderConfig, SIZE_WARN_KB, TARGET_H, TARGET_W)
+from .detect.boundary import optimize_cut
 from .detect.highlight import compute_activity, pick_segments
 from .download import download_youtube
 from .export import export_thumbnails
@@ -49,7 +50,11 @@ def _build_parser():
     # chon doan
     ap.add_argument("--start", help="Moc bat dau (vd 00:31). Bo qua auto-highlight neu dat.")
     ap.add_argument("--duration", type=float, default=RENDER_DEFAULTS["duration"],
-                    help="Do dai doan cat (giay).")
+                    help="Do dai doan cat toi da (giay). Best-cut co the chon ngan hon.")
+    ap.add_argument("--min-duration", type=float, default=CUT_MIN_DUR,
+                    help="Do dai toi thieu khi best-cut tu chon (giay).")
+    ap.add_argument("--auto-duration", action=argparse.BooleanOptionalAction, default=True,
+                    help="Tu toi uu do dai: snap canh + cat doan chet (khong thua khong thieu).")
     ap.add_argument("--candidates", type=int, default=5, help="So doan ung vien trong kich ban.")
     # crop
     ap.add_argument("--focus", choices=["auto", "face", "center"],
@@ -60,6 +65,12 @@ def _build_parser():
     ap.add_argument("--spotlight-strength", type=float,
                     default=RENDER_DEFAULTS["spotlight_strength"], help="Do manh vignette 0..1.")
     ap.add_argument("--no-enhance", action="store_true", help="Tat tang tuong phan/mau.")
+    ap.add_argument("--contrast", type=float, default=RENDER_DEFAULTS["contrast"],
+                    help="eq contrast (mac dinh 1.04). Chi ap dung khi enhance bat.")
+    ap.add_argument("--saturation", type=float, default=RENDER_DEFAULTS["saturation"],
+                    help="eq saturation (mac dinh 1.12). Cao hon = mau ruc hon.")
+    ap.add_argument("--brightness", type=float, default=RENDER_DEFAULTS["brightness"],
+                    help="eq brightness (mac dinh 0.01).")
     ap.add_argument("--sharpen", type=float, default=RENDER_DEFAULTS["sharpen"],
                     help="Do lam sac (unsharp), vd 0.8-1.5. 0 = tat.")
     ap.add_argument("--grain", type=float, default=RENDER_DEFAULTS["grain"],
@@ -78,6 +89,8 @@ def _build_parser():
     ap.add_argument("--colors", type=int, default=RENDER_DEFAULTS["colors"], help="So mau GIF (<=256).")
     ap.add_argument("--dither", default=RENDER_DEFAULTS["dither"], help="Kieu dither paletteuse.")
     ap.add_argument("--loop", type=int, default=RENDER_DEFAULTS["loop"], help="So lan lap (0 = vo han).")
+    ap.add_argument("--max-kb", type=int, default=DEVICE_BUDGET_KB,
+                    help="Ngan sach GIF (KB): tu giam mau/dither de xuong duoi. 0 = tat.")
     # khac
     ap.add_argument("--res", type=int, default=1080, help="Do phan giai toi da khi tai (p).")
     ap.add_argument("--source-dir", default="source",
@@ -145,7 +158,23 @@ def main():
             {"rank": i + 1, "start": round(s, 2), "end": round(e, 2), "score": sc}
             for i, (s, e, sc) in enumerate(candidates)
         ]
-        script.chosen = script.candidates[0]
+
+        # best-cut: toi uu (start, do dai) — snap canh + cat doan chet.
+        # Neu nguoi dung tu dat --start thi TON TRONG moc do (snap_start=False),
+        # chi toi uu DO DAI trong gioi han --duration (duoc coi la do dai TOI DA).
+        if args.auto_duration:
+            min_dur = min(args.min_duration, seg_len)
+            o_start, o_dur = optimize_cut(src, workdir, start, min_dur, seg_len,
+                                          duration, snap_start=(args.start is None))
+            if abs(o_start - start) > 0.05 or abs(o_dur - seg_len) > 0.05:
+                print(f"      Best-cut: {start:.1f}s +{seg_len:.1f}s -> "
+                      f"{o_start:.1f}s +{o_dur:.1f}s (khong thua khong thieu)")
+            start, seg_len = o_start, o_dur
+
+        chosen_score = candidates[0][2] if candidates else None
+        script.chosen = {"rank": 1, "start": round(start, 2),
+                         "end": round(start + seg_len, 2), "score": chosen_score}
+        script.segment_len_sec = round(seg_len, 3)
 
         # thumbnails de xem truoc kich ban
         export_thumbnails(src, candidates, workdir)
@@ -161,7 +190,7 @@ def main():
             print(f"      focus=({fx:.2f},{fy:.2f})  crop={crop[0]}x{crop[1]} "
                   f"@({crop[2]},{crop[3]})")
             script.ffmpeg_vf = plan["vf"]
-            script.gif = {"format": cfg.format, "fps": cfg.resolved_fps(),
+            script.gif = {"format": cfg.format, "fps": plan.get("fps", cfg.resolved_fps()),
                           "colors": cfg.colors, "dither": cfg.dither, "loop": cfg.loop,
                           "spotlight": cfg.spotlight,
                           "spotlight_strength": cfg.spotlight_strength}
@@ -181,9 +210,12 @@ def main():
             size_kb = plan["size_kb"]
             print(f"\n[OK] {cfg.format.upper()}: {args.out}  "
                   f"({TARGET_W}x{TARGET_H}, {size_kb:.0f} KB)")
-            if cfg.format == "gif" and size_kb > SIZE_WARN_KB:
-                print("      [!] File > 4MB — can nhac giam --fps / --duration / --colors, "
-                      "hoac dung --format mp4 (nhe & muot hon).")
+            # nguong canh bao = ngan sach --max-kb neu co, khong thi 4MB (SIZE_WARN_KB)
+            budget = cfg.max_kb if cfg.max_kb and cfg.max_kb > 0 else SIZE_WARN_KB
+            if cfg.format == "gif" and size_kb > budget:
+                lim = f"{budget / 1024:.0f}MB" if budget >= 1024 else f"{budget:.0f}KB"
+                print(f"      [!] File > {lim} — can nhac giam "
+                      "--fps / --duration / --colors, hoac dung --format mp4 (nhe & muot hon).")
     finally:
         if cleanup:
             shutil.rmtree(workdir, ignore_errors=True)

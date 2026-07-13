@@ -7,7 +7,7 @@ Moi stage la ham (crop, cfg) -> str | None. `build_vf` chay qua VF_STAGES theo
 thu tu va bo qua stage tra None (bi tat). Them hieu ung = them 1 stage vao list.
 Thu tu: fps -> crop -> scale -> eq? -> unsharp? -> vignette? -> noise?
 """
-from .config import EQ_FILTER, TARGET_H, TARGET_W, VIGNETTE_MIN, VIGNETTE_RANGE
+from .config import TARGET_H, TARGET_W, VIGNETTE_MIN, VIGNETTE_RANGE
 
 
 def _s_fps(crop, cfg):
@@ -24,7 +24,11 @@ def _s_scale(crop, cfg):
 
 
 def _s_eq(crop, cfg):
-    return EQ_FILTER if cfg.enhance else None
+    # mau/tuong phan chinh per-scene (contrast/saturation/brightness tu cfg)
+    if not cfg.enhance:
+        return None
+    return (f"eq=contrast={cfg.contrast:.3f}:saturation={cfg.saturation:.3f}"
+            f":brightness={cfg.brightness:.3f}")
 
 
 def _s_unsharp(crop, cfg):
